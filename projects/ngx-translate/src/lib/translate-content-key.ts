@@ -6,6 +6,8 @@ import { isDefinedAndNotNull, isString } from "./util";
 interface ExtendedNode extends Text {
     originalContent: string;
     currentValue: string;
+    /** Full DOM text after the last `setContent`, including surrounding whitespace. */
+    lastRenderedContent?: string;
     lastKey: string | null;
     data: string;
 }
@@ -44,23 +46,31 @@ export class ContentKeyHandler {
 
         nodes.forEach((n) => {
             const node = n as ExtendedNode;
-            if (node.nodeType === 3) {
-                let key!: string;
-                if (forceUpdate) {
-                    node.lastKey = null;
-                }
-                const content = this.getContent(node);
-                const trimmedContent = content.trim();
-                if (trimmedContent.length) {
-                    if (node.originalContent && forceUpdate) {
-                        // DOM shows the last translation; reuse the stored key reference.
-                        key = node.originalContent.trim();
-                    } else if (content !== node.currentValue) {
-                        // Fresh key from template content or interpolation.
-                        key = trimmedContent;
-                        node.originalContent = content;
+            if (node.nodeType !== 3) {
+                return;
+            }
+
+            const content = this.getContent(node);
+
+            if (forceUpdate) {
+                node.lastKey = null;
+                if (node.originalContent) {
+                    const key = node.originalContent.trim();
+                    if (key.length) {
+                        this.updateValue(key, node, currentParams, true);
                     }
                 }
+                return;
+            }
+
+            const trimmedContent = content.trim();
+            if (!trimmedContent.length) {
+                return;
+            }
+
+            if (content !== node.lastRenderedContent) {
+                const key = trimmedContent;
+                node.originalContent = content;
                 this.updateValue(key, node, currentParams);
             }
         });
@@ -70,12 +80,13 @@ export class ContentKeyHandler {
         key: string,
         node: ExtendedNode,
         currentParams: InterpolationParameters | undefined,
+        forceUpdate = false,
     ): void {
         if (!key) {
             return;
         }
 
-        if (node.lastKey === key && this.lastParams === currentParams) {
+        if (!forceUpdate && node.lastKey === key && this.lastParams === currentParams) {
             return;
         }
 
@@ -98,7 +109,9 @@ export class ContentKeyHandler {
             node.currentValue = JSON.stringify(res);
         }
 
-        this.setContent(node, node.originalContent.replace(key, node.currentValue));
+        const rendered = node.originalContent.replace(key, node.currentValue);
+        this.setContent(node, rendered);
+        node.lastRenderedContent = rendered;
         this.changeDetectorRef.markForCheck();
     }
 

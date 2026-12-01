@@ -40,6 +40,8 @@ import {
           TEST
         </div>
         <div #interpolatedContentKey translate>{{ weekdayKey }}</div>
+        <!-- prettier-ignore -->
+        <div #paddedContentKey translate> TEST </div>
     `,
 })
 class AppComponent {
@@ -59,6 +61,8 @@ class AppComponent {
     withSpaceAndLineBreakNoKeyNoParams!: ElementRef;
     @ViewChild("interpolatedContentKey", { static: true })
     interpolatedContentKey!: ElementRef;
+    @ViewChild("paddedContentKey", { static: true })
+    paddedContentKey!: ElementRef;
     @Input() value: InterpolationParameters = { value: "ok" };
     @Input() key = "TEST";
     weekdayKey = "KEY_ONE";
@@ -127,6 +131,37 @@ describe("TranslateDirective (standalone)", () => {
 
         translate.use("fr");
         expect(element.textContent).toBe("Deuxième jour");
+    });
+
+    it("should keep translating padded content-as-key when the language changes", () => {
+        const element = fixture.componentInstance.paddedContentKey.nativeElement;
+
+        translate.setTranslation("en", { TEST: "Hello" });
+        translate.setTranslation("fr", { TEST: "Bonjour" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Hello ");
+
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Hello ");
+
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Bonjour ");
+    });
+
+    it("should refresh padded content-as-key after an empty translation", () => {
+        const element = fixture.componentInstance.paddedContentKey.nativeElement;
+
+        translate.setTranslation("en", { TEST: "" });
+        translate.setTranslation("fr", { TEST: "Bonjour" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent?.trim()).toBe("");
+
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Bonjour ");
     });
 
     it("should translate a string using the key value", () => {
