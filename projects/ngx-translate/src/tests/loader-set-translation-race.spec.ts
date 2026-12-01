@@ -1,8 +1,10 @@
+import { Injector } from "@angular/core";
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
-import { Observable, timer } from "rxjs";
+import { Observable, Subject, timer } from "rxjs";
 import { map } from "rxjs/operators";
 import {
     provideTranslateLoader,
+    provideTranslateService,
     TranslateLoader,
     TranslateService,
     TranslationObject,
@@ -62,4 +64,36 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
         expect(translate.instant("TEST")).toBe("loader test");
         expect(translate.instant("EXTRA")).toBe("EXTRA");
     }));
+
+    it("drops obsolete loader keys when overlapping loads finish", () => {
+        const first$ = new Subject<TranslationObject>();
+        const reload$ = new Subject<TranslationObject>();
+        const pending = [first$, reload$];
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => pending.shift()! },
+                    },
+                }),
+            ],
+        });
+
+        try {
+            const service = injector.get(TranslateService);
+            service.use("en");
+            service.reloadLang("en");
+
+            first$.next({ OLD: "old" });
+            first$.complete();
+            reload$.next({ NEW: "new" });
+            reload$.complete();
+
+            expect(service.instant("NEW")).toBe("new");
+            expect(service.instant("OLD")).toBe("OLD");
+        } finally {
+            injector.destroy();
+        }
+    });
 });

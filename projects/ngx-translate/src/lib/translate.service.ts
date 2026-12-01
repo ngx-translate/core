@@ -126,6 +126,8 @@ interface TranslationLookupResult {
 @Injectable()
 export class TranslateService implements ITranslateService {
     protected readonly loadingTranslations = new LoadingTranslationsRegistry();
+    /** Langs that received a manual store write while a loader request was in flight (#842). */
+    private readonly mergeLoaderResultWithStore = new Set<Language>();
     // Retain cancellation across registry clears so reset/reload cannot hide older loads.
     private readonly loadCancellation = new Map<Language, ReplaySubject<void>>();
     private languageRequestSequence = 0;
@@ -689,9 +691,10 @@ export class TranslateService implements ITranslateService {
             filter(() => this.loadCancellation.get(lang) === cancellation),
             tap({
                 next: (compiled: InterpolatableTranslationObject) => {
-                    // Merge when manual writes landed while this load was in flight (issue #842).
-                    // A plain reload still replaces: resetLang clears the store first.
-                    const extend = this.store.hasTranslationFor(lang);
+                    // Merge only when manual writes landed during this in-flight load (#842).
+                    // Do not infer that from store contents: an older loader can repopulate
+                    // the store while a reload is pending.
+                    const extend = this.mergeLoaderResultWithStore.delete(lang);
                     this.store.setTranslations(lang, compiled, extend);
                     // Clear before notifying subscribers so isLoading reflects the completed load.
                     this.loadingTranslations.clearIfOwner(lang, translations$);
@@ -760,6 +763,7 @@ export class TranslateService implements ITranslateService {
         translations: TranslationObject,
         shouldMerge = false,
     ): void {
+        this.markManualTranslationDuringLoad(lang);
         const interpolatableTranslations: InterpolatableTranslationObject =
             this.compiler.compileTranslations(translations, lang);
         this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
@@ -779,6 +783,7 @@ export class TranslateService implements ITranslateService {
         translations: InterpolatableTranslationObject,
         shouldMerge = false,
     ): void {
+        this.markManualTranslationDuringLoad(lang);
         this.store.setTranslations(lang, translations, shouldMerge);
     }
 
@@ -1228,6 +1233,7 @@ export class TranslateService implements ITranslateService {
         // set() carries its own wrap to keep the invariant locally.
         untracked(() => {
             const targetLang = lang ?? this.getCurrentLang()!;
+            this.markManualTranslationDuringLoad(targetLang);
             this.store.setTranslations(
                 targetLang,
                 insertValue(
@@ -1269,7 +1275,14 @@ export class TranslateService implements ITranslateService {
         // Unconditional clear — `resetLang`'s contract is "forget this entry
         // NOW", regardless of which load owns it.
         this.loadingTranslations.clear(lang);
+        this.mergeLoaderResultWithStore.delete(lang);
         this.store.deleteTranslations(lang);
+    }
+
+    private markManualTranslationDuringLoad(lang: Language): void {
+        if (this.loadingTranslations.get(lang)) {
+            this.mergeLoaderResultWithStore.add(lang);
+        }
     }
 
     /**
