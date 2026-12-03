@@ -52,7 +52,7 @@
         "prettier": "3.10.1",
         "ts-mocks": "3.0.1",
         "typescript": "~6.0.0",
-        "typescript-eslint": "^8.73.0"
+        "typescript-eslint": "^8.74.0"
     },
     "packageManager": "pnpm@12.14.0",
     "lint-staged": {
