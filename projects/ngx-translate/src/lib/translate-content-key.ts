@@ -51,28 +51,33 @@ export class ContentKeyHandler {
             }
 
             const content = this.getContent(node);
+            const trimmedContent = content.trim();
+
+            if (!trimmedContent.length) {
+                this.clearKeyState(node);
+                return;
+            }
+
+            const keyChanged = node.lastKey !== null && trimmedContent !== node.lastKey;
+            const layoutChanged = content !== node.lastRenderedContent;
 
             if (forceUpdate) {
-                node.lastKey = null;
-                if (node.originalContent) {
-                    const key = node.originalContent.trim();
-                    if (key.length) {
-                        this.updateValue(key, node, currentParams, true);
-                    }
+                const key = keyChanged
+                    ? trimmedContent
+                    : (node.lastKey ?? trimmedContent);
+                if (keyChanged || !node.originalContent) {
+                    node.originalContent = content;
                 }
+                this.updateValue(key, node, currentParams, true);
                 return;
             }
 
-            const trimmedContent = content.trim();
-            if (!trimmedContent.length) {
+            if (!keyChanged && !layoutChanged) {
                 return;
             }
 
-            if (content !== node.lastRenderedContent) {
-                const key = trimmedContent;
-                node.originalContent = content;
-                this.updateValue(key, node, currentParams);
-            }
+            node.originalContent = content;
+            this.updateValue(trimmedContent, node, currentParams, keyChanged);
         });
     }
 
@@ -94,9 +99,7 @@ export class ContentKeyHandler {
 
         const res: StrictTranslation = this.translateService.instant(key, currentParams);
 
-        if (res !== key || !node.lastKey) {
-            node.lastKey = key;
-        }
+        node.lastKey = key;
         if (!node.originalContent) {
             node.originalContent = this.getContent(node);
         }
@@ -113,6 +116,13 @@ export class ContentKeyHandler {
         this.setContent(node, rendered);
         node.lastRenderedContent = rendered;
         this.changeDetectorRef.markForCheck();
+    }
+
+    private clearKeyState(node: ExtendedNode): void {
+        node.lastKey = null;
+        node.originalContent = "";
+        delete node.lastRenderedContent;
+        delete node.currentValue;
     }
 
     private getContent(node: ExtendedNode): string {
