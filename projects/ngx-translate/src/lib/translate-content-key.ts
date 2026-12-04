@@ -5,7 +5,7 @@ import { isDefinedAndNotNull, isString } from "./util";
 
 interface ExtendedNode extends Text {
     originalContent: string;
-    currentValue: string;
+    currentValue?: string;
     /** Full DOM text after the last `setContent`, including surrounding whitespace. */
     lastRenderedContent?: string;
     lastKey: string | null;
@@ -51,33 +51,59 @@ export class ContentKeyHandler {
             }
 
             const content = this.getContent(node);
+
             const trimmedContent = content.trim();
 
-            if (!trimmedContent.length) {
-                this.clearKeyState(node);
-                return;
-            }
-
-            const keyChanged = node.lastKey !== null && trimmedContent !== node.lastKey;
-            const layoutChanged = content !== node.lastRenderedContent;
-
             if (forceUpdate) {
-                const key = keyChanged
-                    ? trimmedContent
-                    : (node.lastKey ?? trimmedContent);
-                if (keyChanged || !node.originalContent) {
-                    node.originalContent = content;
+                if (!trimmedContent.length) {
+                    if (!node.originalContent?.trim()) {
+                        this.clearKeyState(node);
+                    } else if (node.originalContent) {
+                        const key = node.originalContent.trim();
+                        this.updateValue(key, node, currentParams, true);
+                    }
+                    return;
                 }
-                this.updateValue(key, node, currentParams, true);
+
+                const keyChanged = node.lastKey !== null && trimmedContent !== node.lastKey;
+                if (keyChanged && content !== node.lastRenderedContent) {
+                    node.originalContent = content;
+                    this.updateValue(trimmedContent, node, currentParams, true);
+                    return;
+                }
+
+                node.lastKey = null;
+                if (node.originalContent) {
+                    const key = node.originalContent.trim();
+                    if (key.length) {
+                        this.updateValue(key, node, currentParams, true);
+                    }
+                }
                 return;
             }
 
-            if (!keyChanged && !layoutChanged) {
+            if (!trimmedContent.length) {
+                const storedKey = node.originalContent?.trim();
+                if (storedKey && content.length > 0) {
+                    return;
+                }
+                this.clearKeyState(node);
+                this.setContent(node, content);
                 return;
             }
 
-            node.originalContent = content;
-            this.updateValue(trimmedContent, node, currentParams, keyChanged);
+            if (content !== node.lastRenderedContent) {
+                node.originalContent = content;
+                this.updateValue(trimmedContent, node, currentParams);
+            } else if (
+                node.lastKey !== null &&
+                trimmedContent !== node.lastKey &&
+                this.translateService.instant(trimmedContent, currentParams) !==
+                    this.translateService.instant(node.lastKey, currentParams)
+            ) {
+                node.originalContent = content;
+                this.updateValue(trimmedContent, node, currentParams, true);
+            }
         });
     }
 
@@ -121,8 +147,8 @@ export class ContentKeyHandler {
     private clearKeyState(node: ExtendedNode): void {
         node.lastKey = null;
         node.originalContent = "";
-        delete node.lastRenderedContent;
-        delete node.currentValue;
+        node.lastRenderedContent = undefined;
+        node.currentValue = undefined;
     }
 
     private getContent(node: ExtendedNode): string {

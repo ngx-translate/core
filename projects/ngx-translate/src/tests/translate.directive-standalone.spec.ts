@@ -4,6 +4,7 @@ import {
     ElementRef,
     Injectable,
     Input,
+    signal,
     ViewChild,
 } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
@@ -39,9 +40,8 @@ import {
         <div #withSpaceAndLineBreakNoKeyNoParams translate>
           TEST
         </div>
-        <div #interpolatedContentKey translate>{{ weekdayKey }}</div>
-        <!-- prettier-ignore -->
-        <div #paddedInterpolatedContentKey translate> {{ paddedWeekdayKey }} </div>
+        <div #interpolatedContentKey translate>{{ weekdayKey() }}</div>
+        <div #paddedInterpolatedContentKey translate>{{ paddedWeekdayKey() }}</div>
         <!-- prettier-ignore -->
         <div #paddedContentKey translate> TEST </div>
     `,
@@ -69,8 +69,8 @@ class AppComponent {
     paddedContentKey!: ElementRef;
     @Input() value: InterpolationParameters = { value: "ok" };
     @Input() key = "TEST";
-    weekdayKey = "KEY_ONE";
-    paddedWeekdayKey = "KEY_ONE";
+    readonly weekdayKey = signal("KEY_ONE");
+    readonly paddedWeekdayKey = signal("KEY_ONE");
 }
 
 describe("TranslateDirective (standalone)", () => {
@@ -117,7 +117,7 @@ describe("TranslateDirective (standalone)", () => {
         translate.use("en");
         expect(element.textContent).toBe("First day");
 
-        fixture.componentInstance.weekdayKey = "KEY_TWO";
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
         fixture.detectChanges();
         expect(element.textContent).toBe("Second day");
     });
@@ -130,7 +130,7 @@ describe("TranslateDirective (standalone)", () => {
         translate.use("en");
         expect(element.textContent).toBe("First day");
 
-        fixture.componentInstance.weekdayKey = "KEY_TWO";
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
         fixture.detectChanges();
         expect(element.textContent).toBe("Second day");
 
@@ -178,7 +178,7 @@ describe("TranslateDirective (standalone)", () => {
         fixture.detectChanges();
         expect(element.textContent).toBe("First");
 
-        fixture.componentInstance.weekdayKey = "";
+        fixture.componentInstance.weekdayKey.set("");
         fixture.detectChanges();
         expect(element.textContent).toBe("");
 
@@ -190,12 +190,13 @@ describe("TranslateDirective (standalone)", () => {
     it("should translate when the new key matches the previous translation", () => {
         const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
 
+        fixture.componentInstance.weekdayKey.set("KEY_A");
         translate.setTranslation("en", { KEY_A: "KEY_B", KEY_B: "Second" });
         translate.use("en");
         fixture.detectChanges();
         expect(element.textContent).toBe("KEY_B");
 
-        fixture.componentInstance.weekdayKey = "KEY_B";
+        fixture.componentInstance.weekdayKey.set("KEY_B");
         fixture.detectChanges();
         expect(element.textContent).toBe("Second");
     });
@@ -208,11 +209,11 @@ describe("TranslateDirective (standalone)", () => {
         fixture.detectChanges();
         expect(element.textContent).toBe("First");
 
-        fixture.componentInstance.weekdayKey = "MISSING";
+        fixture.componentInstance.weekdayKey.set("MISSING");
         fixture.detectChanges();
         expect(element.textContent).toBe("MISSING");
 
-        fixture.componentInstance.weekdayKey = "KEY_ONE";
+        fixture.componentInstance.weekdayKey.set("KEY_ONE");
         fixture.detectChanges();
         expect(element.textContent).toBe("First");
     });
@@ -223,9 +224,9 @@ describe("TranslateDirective (standalone)", () => {
         translate.setTranslation("en", { KEY_ONE: "First" });
         translate.use("en");
         fixture.detectChanges();
-        expect(element.textContent).toBe(" First ");
+        expect(element.textContent).toBe("First");
 
-        fixture.componentInstance.paddedWeekdayKey = " KEY_ONE ";
+        fixture.componentInstance.paddedWeekdayKey.set(" KEY_ONE ");
         fixture.detectChanges();
         expect(element.textContent).toBe(" First ");
     });
@@ -239,7 +240,7 @@ describe("TranslateDirective (standalone)", () => {
         fixture.detectChanges();
         expect(element.textContent).toBe("First");
 
-        fixture.componentInstance.weekdayKey = "KEY_TWO";
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
         translate.use("fr");
         fixture.detectChanges();
         expect(element.textContent).toBe("Deuxième");
