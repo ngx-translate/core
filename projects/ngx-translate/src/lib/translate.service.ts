@@ -126,6 +126,10 @@ interface TranslationLookupResult {
 @Injectable()
 export class TranslateService implements ITranslateService {
     protected readonly loadingTranslations = new LoadingTranslationsRegistry();
+    /** In-flight loads that received a manual store write before completing (#842). */
+    private readonly mergeLoaderResultWithStore = new WeakSet<
+        Observable<InterpolatableTranslationObject>
+    >();
     // Retain cancellation across registry clears so reset/reload cannot hide older loads.
     private readonly loadCancellation = new Map<Language, ReplaySubject<void>>();
     private languageRequestSequence = 0;
@@ -472,9 +476,10 @@ export class TranslateService implements ITranslateService {
                     )
                         return;
                     this.setFallbackLanguageState(langs);
+                    const primary = langs[0] ?? "";
                     const event: FallbackLangChangeEvent = {
-                        lang: langs[0] ?? "",
-                        translations: translations[0] ?? {},
+                        lang: primary,
+                        translations: this.store.getTranslations(primary) ?? {},
                         ...(langs.length !== 1 && { langs: this.getFallbackLangs() }),
                     };
                     this.languageRequestIds.set(event, requestId);
@@ -689,7 +694,17 @@ export class TranslateService implements ITranslateService {
             filter(() => this.loadCancellation.get(lang) === cancellation),
             tap({
                 next: (compiled: InterpolatableTranslationObject) => {
-                    this.store.setTranslations(lang, compiled, false);
+                    // Superseded loads (e.g. use() still pending when reloadLang() registered
+                    // a newer entry) must not touch the store — only the registry owner applies.
+                    const stillOwner = untracked(
+                        () => this.loadingTranslations.get(lang) === translations$,
+                    );
+                    if (!stillOwner) {
+                        return;
+                    }
+                    const extend = this.mergeLoaderResultWithStore.has(translations$);
+                    this.mergeLoaderResultWithStore.delete(translations$);
+                    this.store.setTranslations(lang, compiled, extend);
                     // Clear before notifying subscribers so isLoading reflects the completed load.
                     this.loadingTranslations.clearIfOwner(lang, translations$);
                 },
@@ -757,6 +772,7 @@ export class TranslateService implements ITranslateService {
         translations: TranslationObject,
         shouldMerge = false,
     ): void {
+        this.markManualTranslationDuringLoad(lang);
         const interpolatableTranslations: InterpolatableTranslationObject =
             this.compiler.compileTranslations(translations, lang);
         this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
@@ -776,6 +792,7 @@ export class TranslateService implements ITranslateService {
         translations: InterpolatableTranslationObject,
         shouldMerge = false,
     ): void {
+        this.markManualTranslationDuringLoad(lang);
         this.store.setTranslations(lang, translations, shouldMerge);
     }
 
@@ -1225,6 +1242,7 @@ export class TranslateService implements ITranslateService {
         // set() carries its own wrap to keep the invariant locally.
         untracked(() => {
             const targetLang = lang ?? this.getCurrentLang()!;
+            this.markManualTranslationDuringLoad(targetLang);
             this.store.setTranslations(
                 targetLang,
                 insertValue(
@@ -1267,6 +1285,15 @@ export class TranslateService implements ITranslateService {
         // NOW", regardless of which load owns it.
         this.loadingTranslations.clear(lang);
         this.store.deleteTranslations(lang);
+    }
+
+    private markManualTranslationDuringLoad(lang: Language): void {
+        untracked(() => {
+            const inFlight = this.loadingTranslations.get(lang);
+            if (inFlight) {
+                this.mergeLoaderResultWithStore.add(inFlight);
+            }
+        });
     }
 
     /**
