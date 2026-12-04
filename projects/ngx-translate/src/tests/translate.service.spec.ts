@@ -1280,6 +1280,37 @@ describe("TranslateService", () => {
             expect(translate.instantArray([])).toEqual([]);
         });
 
+        it("instantArray matches instant array lookup when getParsedResult is overridden", () => {
+            @Injectable()
+            class CustomTranslateService extends TranslateService {
+                public override getParsedResult(
+                    key: string | string[],
+                    interpolateParams?: InterpolationParameters,
+                ) {
+                    if (Array.isArray(key)) {
+                        const batch: TranslationObject = {};
+                        for (const k of key) {
+                            batch[k] = `custom:${k}`;
+                        }
+                        return batch;
+                    }
+                    return super.getParsedResult(key, interpolateParams);
+                }
+            }
+
+            TestBed.resetTestingModule();
+            TestBed.configureTestingModule({
+                providers: [
+                    provideTranslateService(),
+                    { provide: TranslateService, useClass: CustomTranslateService },
+                ],
+            });
+            const custom = TestBed.inject(TranslateService) as CustomTranslateService;
+
+            expect(custom.instant(["HELLO"]) as object).toEqual({ HELLO: "custom:HELLO" });
+            expect(custom.instantArray(["HELLO"])).toEqual(["custom:HELLO"]);
+        });
+
         it("should be able to return sub-trees", () => {
             const tr = { a: { b: { x: "X", y: "Y" } } };
             translate.setTranslation("en", tr);

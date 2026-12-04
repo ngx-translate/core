@@ -1131,11 +1131,12 @@ export class TranslateService implements ITranslateService {
             this.warnUnloadedInstantLang(lang);
         }
 
-        const parsed = keys.map((k) => this.getParsedResultForKey(k, interpolateParams, lang));
-        if (parsed.some((value) => isObservable(value))) {
+        const result = this.getParsedResult([...keys], interpolateParams, lang);
+        if (isObservable(result)) {
             return keys.slice();
         }
-        return parsed as Translation[];
+        const objectResult = result as TranslationObject;
+        return keys.map((k) => objectResult[k]);
     }
 
     private warnedUnloadedInstantLangs = new Set<Language>();
