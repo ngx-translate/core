@@ -94,7 +94,8 @@ export class ContentKeyHandler {
 
             if (content !== node.lastRenderedContent) {
                 node.originalContent = content;
-                this.updateValue(trimmedContent, node, currentParams);
+                const refreshLayout = trimmedContent === node.lastKey;
+                this.updateValue(trimmedContent, node, currentParams, refreshLayout);
             } else if (
                 node.lastKey !== null &&
                 trimmedContent !== node.lastKey &&
