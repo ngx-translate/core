@@ -4,6 +4,7 @@ import {
     ElementRef,
     Injectable,
     Input,
+    signal,
     ViewChild,
 } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
@@ -39,6 +40,10 @@ import {
         <div #withSpaceAndLineBreakNoKeyNoParams translate>
           TEST
         </div>
+        <div #interpolatedContentKey translate>{{ weekdayKey() }}</div>
+        <div #paddedInterpolatedContentKey translate>{{ paddedWeekdayKey() }}</div>
+        <!-- prettier-ignore -->
+        <div #paddedContentKey translate> TEST </div>
     `,
 })
 class AppComponent {
@@ -56,8 +61,16 @@ class AppComponent {
     @ViewChild("trailingSpaceNoKeyNoParams") trailingSpaceNoKeyNoParams!: ElementRef;
     @ViewChild("withSpaceAndLineBreakNoKeyNoParams")
     withSpaceAndLineBreakNoKeyNoParams!: ElementRef;
+    @ViewChild("interpolatedContentKey", { static: true })
+    interpolatedContentKey!: ElementRef;
+    @ViewChild("paddedInterpolatedContentKey", { static: true })
+    paddedInterpolatedContentKey!: ElementRef;
+    @ViewChild("paddedContentKey", { static: true })
+    paddedContentKey!: ElementRef;
     @Input() value: InterpolationParameters = { value: "ok" };
     @Input() key = "TEST";
+    readonly weekdayKey = signal("KEY_ONE");
+    readonly paddedWeekdayKey = signal("KEY_ONE");
 }
 
 describe("TranslateDirective (standalone)", () => {
@@ -95,6 +108,142 @@ describe("TranslateDirective (standalone)", () => {
         expect(fixture.componentInstance.contentAsKey.nativeElement.innerHTML).toEqual(
             "This is a test",
         );
+    });
+
+    it("should re-translate when interpolated content-as-key changes", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First day", KEY_TWO: "Second day" });
+        translate.use("en");
+        expect(element.textContent).toBe("First day");
+
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("Second day");
+    });
+
+    it("should re-translate interpolated content-as-key when the language changes", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First day", KEY_TWO: "Second day" });
+        translate.setTranslation("fr", { KEY_ONE: "Premier jour", KEY_TWO: "Deuxième jour" });
+        translate.use("en");
+        expect(element.textContent).toBe("First day");
+
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("Second day");
+
+        translate.use("fr");
+        expect(element.textContent).toBe("Deuxième jour");
+    });
+
+    it("should keep translating padded content-as-key when the language changes", () => {
+        const element = fixture.componentInstance.paddedContentKey.nativeElement;
+
+        translate.setTranslation("en", { TEST: "Hello" });
+        translate.setTranslation("fr", { TEST: "Bonjour" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Hello ");
+
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Hello ");
+
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Bonjour ");
+    });
+
+    it("should refresh padded content-as-key after an empty translation", () => {
+        const element = fixture.componentInstance.paddedContentKey.nativeElement;
+
+        translate.setTranslation("en", { TEST: "" });
+        translate.setTranslation("fr", { TEST: "Bonjour" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent?.trim()).toBe("");
+
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" Bonjour ");
+    });
+
+    it("should stay empty when interpolated content-as-key is cleared and the language changes", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First" });
+        translate.setTranslation("fr", { KEY_ONE: "Premier" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("First");
+
+        fixture.componentInstance.weekdayKey.set("");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("");
+
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("");
+    });
+
+    it("should translate when the new key matches the previous translation", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        fixture.componentInstance.weekdayKey.set("KEY_A");
+        translate.setTranslation("en", { KEY_A: "KEY_B", KEY_B: "Second" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("KEY_B");
+
+        fixture.componentInstance.weekdayKey.set("KEY_B");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("Second");
+    });
+
+    it("should recover interpolated content-as-key after a missing translation", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("First");
+
+        fixture.componentInstance.weekdayKey.set("MISSING");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("MISSING");
+
+        fixture.componentInstance.weekdayKey.set("KEY_ONE");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("First");
+    });
+
+    it("should re-translate when padded interpolated content-as-key picks up spacing", () => {
+        const element = fixture.componentInstance.paddedInterpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("First");
+
+        fixture.componentInstance.paddedWeekdayKey.set(" KEY_ONE ");
+        fixture.detectChanges();
+        expect(element.textContent).toBe(" First ");
+    });
+
+    it("should use the updated interpolated key when the language changes in the same pass", () => {
+        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+
+        translate.setTranslation("en", { KEY_ONE: "First", KEY_TWO: "Second" });
+        translate.setTranslation("fr", { KEY_ONE: "Premier", KEY_TWO: "Deuxième" });
+        translate.use("en");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("First");
+
+        fixture.componentInstance.weekdayKey.set("KEY_TWO");
+        translate.use("fr");
+        fixture.detectChanges();
+        expect(element.textContent).toBe("Deuxième");
     });
 
     it("should translate a string using the key value", () => {
