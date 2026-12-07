@@ -729,6 +729,108 @@ describe("TranslateService lookup context callbacks", () => {
     });
 });
 
+describe("TranslateService legacy parent lookups", () => {
+    /** Legacy override that answers SOURCE without reporting lookup context. */
+    @Injectable()
+    class SilentParentTranslateService extends TranslateService {
+        readonly receivedCallback: boolean[] = [];
+
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+            onLookup?: (lookup: TranslationLookupResult) => void,
+        ): InterpolatableTranslation | undefined {
+            this.receivedCallback.push(onLookup !== undefined);
+            if (key === "SOURCE") {
+                return "OK";
+            }
+            return super.getTextToInterpolate(key, lang, onLookup);
+        }
+    }
+
+    @Injectable()
+    class LegacyRedirectingTranslateService extends TranslateService {
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+            onLookup?: (lookup: TranslationLookupResult) => void,
+        ): InterpolatableTranslation | undefined {
+            return super.getTextToInterpolate(key === "ALIAS" ? "SOURCE" : key, lang, onLookup);
+        }
+    }
+
+    @Injectable()
+    class RedirectingTranslateService extends TranslateService {
+        protected override lookupTranslation(
+            key: string,
+            lang?: string,
+        ): TranslationLookupResult | undefined {
+            return super.lookupTranslation(key === "ALIAS" ? "SOURCE" : key, lang);
+        }
+    }
+
+    let parent: SilentParentTranslateService;
+    let childInjector: EnvironmentInjector | undefined;
+
+    beforeEach(() => {
+        TestBed.configureTestingModule({
+            providers: [
+                provideTranslateService(),
+                { provide: TranslateService, useClass: SilentParentTranslateService },
+            ],
+        });
+        parent = TestBed.inject(TranslateService) as SilentParentTranslateService;
+        parent.setTranslation("en", {});
+        parent.use("en");
+    });
+
+    afterEach(() => {
+        childInjector?.destroy();
+        childInjector = undefined;
+    });
+
+    function createChild(serviceClass?: typeof TranslateService): TranslateService {
+        // Angular <20 types Injector.create() as Injector, without destroy().
+        childInjector = Injector.create({
+            providers: [
+                provideChildTranslateService(),
+                ...(serviceClass ? [{ provide: TranslateService, useClass: serviceClass }] : []),
+            ],
+            parent: TestBed.inject(Injector),
+        }) as EnvironmentInjector;
+        return childInjector.get(TranslateService);
+    }
+
+    for (const [name, serviceClass] of [
+        ["legacy getTextToInterpolate", LegacyRedirectingTranslateService],
+        ["lookupTranslation", RedirectingTranslateService],
+    ] as const) {
+        it(`passes the requested key when a ${name} child redirects to a silent legacy parent`, () => {
+            const child = createChild(serviceClass);
+            const interpolate = spyOn(
+                childInjector!.get(TranslateParser),
+                "interpolate",
+            ).and.callThrough();
+
+            expect(child.instant("ALIAS")).toEqual("OK");
+            expect(interpolate).toHaveBeenCalledWith("OK", undefined, { key: "ALIAS" });
+        });
+    }
+
+    it("does not pass a lookup callback to a legacy override from hasTranslationKey()", () => {
+        expect(parent.hasTranslationKey("SOURCE")).toBeTrue();
+        expect(parent.hasTranslationKey("MISSING")).toBeFalse();
+        expect(createChild().hasTranslationKey("SOURCE")).toBeTrue();
+        expect(parent.receivedCallback).toEqual([false, false, false]);
+    });
+
+    it("still passes a lookup callback to a legacy override from instant()", () => {
+        expect(parent.instant("SOURCE")).toEqual("OK");
+        expect(createChild().instant("SOURCE")).toEqual("OK");
+        expect(parent.receivedCallback).toEqual([true, true]);
+    });
+});
+
 describe("TranslateService lookupTranslation overrides", () => {
     @Injectable()
     class StructuredLookupTranslateService extends TranslateService {
