@@ -137,6 +137,52 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
         }
     });
 
+    it("resetLang without reload still lets a pending loader response populate the store", () => {
+        const pending$ = new Subject<TranslationObject>();
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => pending$ },
+                    },
+                }),
+            ],
+        });
+        try {
+            const service = injector.get(TranslateService);
+            service.use("en");
+            service.resetLang("en");
+            pending$.next({ AFTER_RESET: "value" });
+            pending$.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({
+                AFTER_RESET: "value",
+            });
+        } finally {
+            injector.destroy();
+        }
+    });
+
+    it("use() waits for a superseding reloadLang before activating the language", () => {
+        const { service, first$, reload$, destroy } = createOverlappingEnLoads();
+        try {
+            const langChanges: PlainTranslations[] = [];
+            service.onLangChange.subscribe((event) => {
+                langChanges.push(event.translations as PlainTranslations);
+            });
+            first$.next({ OLD: "old" });
+            first$.complete();
+            expect(langChanges).toEqual([]);
+            expect(service.hasTranslationKey("OLD", "en")).toBe(false);
+            reload$.next({ NEW: "new" });
+            reload$.complete();
+            expect(langChanges.at(-1)).toEqual({ NEW: "new" });
+            expect(service.instant("NEW")).toBe("new");
+        } finally {
+            destroy();
+        }
+    });
+
     it("onFallbackLangChange carries manual keys merged during the load", () => {
         const pending$ = new Subject<TranslationObject>();
         const injector = Injector.create({
