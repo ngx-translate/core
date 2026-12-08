@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, ElementRef } from "@angular/core";
+import { ChangeDetectorRef, ElementRef, Renderer2 } from "@angular/core";
 import { ContentKeyHandler } from "../lib/translate-content-key";
 import { TranslateService } from "../lib/translate.service";
 
@@ -26,6 +26,12 @@ describe("TranslateDirective — deprecated content-as-key", () => {
             onTranslationRefresh: { pipe: () => ({ subscribe: () => undefined }) },
         }) as unknown as TranslateService;
 
+    const makeRenderer = (): Renderer2 =>
+        ({
+            setValue: () => undefined,
+            setProperty: () => undefined,
+        }) as unknown as Renderer2;
+
     it("warns once per element when content is used as key", () => {
         const spy = spyOn(console, "warn");
 
@@ -34,8 +40,9 @@ describe("TranslateDirective — deprecated content-as-key", () => {
         const cd = makeCdRef();
         const svc = makeTranslateServiceStub();
 
-        new ContentKeyHandler(el1, cd, svc);
-        new ContentKeyHandler(el2, cd, svc);
+        const renderer = makeRenderer();
+        new ContentKeyHandler(el1, cd, svc, renderer);
+        new ContentKeyHandler(el2, cd, svc, renderer);
 
         const deprecationCalls = spy.calls
             .all()
@@ -51,7 +58,7 @@ describe("TranslateDirective — deprecated content-as-key", () => {
         const cd = makeCdRef();
         const svc = makeTranslateServiceStub();
 
-        new ContentKeyHandler(el, cd, svc);
+        new ContentKeyHandler(el, cd, svc, makeRenderer());
 
         const deprecationCall = spy.calls
             .all()
