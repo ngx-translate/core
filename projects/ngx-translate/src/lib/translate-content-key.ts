@@ -8,6 +8,9 @@ interface ExtendedNode extends Text {
     currentValue?: string;
     /** Full DOM text after the last `setContent`, including surrounding whitespace. */
     lastRenderedContent?: string;
+    /** Last trimmed text observed while scanning this node. */
+    lastObservedTrimmed?: string;
+    deferredCollisionLastKey?: string | null;
     lastKey: string | null;
     data: string;
 }
@@ -19,7 +22,6 @@ interface ExtendedNode extends Text {
  */
 export class ContentKeyHandler {
     private lastParams?: InterpolationParameters;
-
     constructor(
         private element: ElementRef,
         private changeDetectorRef: ChangeDetectorRef,
@@ -51,24 +53,29 @@ export class ContentKeyHandler {
             }
 
             const content = this.getContent(node);
-
             const trimmedContent = content.trim();
+            const trimmedChanged = trimmedContent !== node.lastObservedTrimmed;
 
             if (forceUpdate) {
                 if (!trimmedContent.length) {
-                    if (!node.originalContent?.trim()) {
+                    const storedKey = node.originalContent?.trim();
+                    if (!storedKey || !node.lastKey) {
                         this.clearKeyState(node);
-                    } else if (node.originalContent) {
-                        const key = node.originalContent.trim();
-                        this.updateValue(key, node, currentParams, true);
+                        this.setContent(node, content);
+                    } else if (node.lastKey === storedKey || content.length > 0) {
+                        this.updateValue(storedKey, node, currentParams, true);
+                    } else {
+                        this.clearKeyState(node);
+                        this.setContent(node, content);
                     }
+                    this.syncObservedTrimmed(node);
                     return;
                 }
 
-                const keyChanged = node.lastKey !== null && trimmedContent !== node.lastKey;
-                if (keyChanged && content !== node.lastRenderedContent) {
+                if (node.lastKey !== null && content !== node.lastRenderedContent) {
                     node.originalContent = content;
                     this.updateValue(trimmedContent, node, currentParams, true);
+                    this.syncObservedTrimmed(node);
                     return;
                 }
 
@@ -79,24 +86,84 @@ export class ContentKeyHandler {
                         this.updateValue(key, node, currentParams, true);
                     }
                 }
+                this.syncObservedTrimmed(node);
                 return;
             }
 
             if (!trimmedContent.length) {
                 const storedKey = node.originalContent?.trim();
                 if (storedKey && content.length > 0) {
+                    this.syncObservedTrimmed(node);
+                    return;
+                }
+                if (
+                    storedKey &&
+                    node.lastKey === storedKey &&
+                    content === node.lastRenderedContent
+                ) {
+                    this.syncObservedTrimmed(node);
                     return;
                 }
                 this.clearKeyState(node);
                 this.setContent(node, content);
+                this.syncObservedTrimmed(node);
+                return;
+            }
+
+            const translatedFromLastKey =
+                node.lastKey !== null
+                    ? this.translateService.instant(node.lastKey, currentParams)
+                    : null;
+            const collisionAdopt =
+                node.lastKey !== null &&
+                trimmedContent !== node.lastKey &&
+                isString(translatedFromLastKey) &&
+                trimmedContent === translatedFromLastKey &&
+                this.translateService.instant(trimmedContent, currentParams) !== trimmedContent;
+
+            if (collisionAdopt) {
+                if (node.deferredCollisionLastKey === node.lastKey) {
+                    node.deferredCollisionLastKey = undefined;
+                    node.lastRenderedContent = undefined;
+                    node.originalContent = content;
+                    this.updateValue(trimmedContent, node, currentParams, true);
+                    this.syncObservedTrimmed(node);
+                    return;
+                }
+                if (!trimmedChanged) {
+                    node.deferredCollisionLastKey = node.lastKey;
+                    this.syncObservedTrimmed(node);
+                    return;
+                }
+                node.originalContent = content;
+                this.updateValue(trimmedContent, node, currentParams, true);
+                this.syncObservedTrimmed(node);
+                return;
+            }
+
+            const showingTranslatedOutput =
+                node.lastKey !== null &&
+                content === node.lastRenderedContent &&
+                isString(translatedFromLastKey) &&
+                trimmedContent === translatedFromLastKey;
+
+            if (showingTranslatedOutput) {
+                this.syncObservedTrimmed(node);
                 return;
             }
 
             if (content !== node.lastRenderedContent) {
                 node.originalContent = content;
+                if (!trimmedContent.length) {
+                    this.clearKeyState(node);
+                    this.setContent(node, content);
+                    this.syncObservedTrimmed(node);
+                    return;
+                }
                 const refreshLayout = trimmedContent === node.lastKey;
                 this.updateValue(trimmedContent, node, currentParams, refreshLayout);
             } else if (
+                trimmedChanged &&
                 node.lastKey !== null &&
                 trimmedContent !== node.lastKey &&
                 this.translateService.instant(trimmedContent, currentParams) !==
@@ -105,7 +172,13 @@ export class ContentKeyHandler {
                 node.originalContent = content;
                 this.updateValue(trimmedContent, node, currentParams, true);
             }
+
+            this.syncObservedTrimmed(node);
         });
+    }
+
+    private syncObservedTrimmed(node: ExtendedNode): void {
+        node.lastObservedTrimmed = this.getContent(node).trim();
     }
 
     private updateValue(
@@ -150,6 +223,8 @@ export class ContentKeyHandler {
         node.originalContent = "";
         node.lastRenderedContent = undefined;
         node.currentValue = undefined;
+        node.lastObservedTrimmed = undefined;
+        node.deferredCollisionLastKey = undefined;
     }
 
     private getContent(node: ExtendedNode): string {
