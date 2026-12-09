@@ -606,6 +606,9 @@ describe("TranslateService lookup context callbacks", () => {
             if (key === "BRITISH") {
                 return super.getTextToInterpolate(key, "en-GB", onLookup);
             }
+            if (key === "ALIAS") {
+                return super.getTextToInterpolate("INNER", lang, onLookup);
+            }
 
             const translation = super.getTextToInterpolate(key, lang, onLookup);
             if (key === "REPLACED") {
@@ -687,6 +690,14 @@ describe("TranslateService lookup context callbacks", () => {
         });
     });
 
+    it("passes the requested key when an override redirects to a reported store hit", () => {
+        expect(translate.instant("ALIAS")).toEqual("Inner value");
+        expect(interpolate).toHaveBeenCalledWith("Inner value", undefined, {
+            key: "ALIAS",
+            lang: "en",
+        });
+    });
+
     it("accepts reported context from a custom source without looking in the store", () => {
         expect(translate.instant("CUSTOM", { name: "Ada" })).toEqual("Custom Ada");
         expect(lookup).not.toHaveBeenCalled();
@@ -756,6 +767,17 @@ describe("TranslateService legacy parent lookups", () => {
             onLookup?: (lookup: TranslationLookupResult) => void,
         ): InterpolatableTranslation | undefined {
             return super.getTextToInterpolate(key === "ALIAS" ? "SOURCE" : key, lang, onLookup);
+        }
+    }
+
+    /** Legacy override that does not forward the lookup callback. */
+    @Injectable()
+    class NonForwardingTranslateService extends TranslateService {
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+        ): InterpolatableTranslation | undefined {
+            return super.getTextToInterpolate(key, lang);
         }
     }
 
@@ -829,6 +851,11 @@ describe("TranslateService legacy parent lookups", () => {
         expect(createChild().instant("SOURCE")).toEqual("OK");
         expect(parent.receivedCallback).toEqual([true, true]);
     });
+
+    it("does not pass a lookup callback to a legacy parent when the child omitted it", () => {
+        expect(createChild(NonForwardingTranslateService).instant("SOURCE")).toEqual("OK");
+        expect(parent.receivedCallback).toEqual([false]);
+    });
 });
 
 describe("TranslateService lookupTranslation overrides", () => {
@@ -847,6 +874,9 @@ describe("TranslateService lookupTranslation overrides", () => {
             }
             if (key === "HIDDEN") {
                 return undefined;
+            }
+            if (key === "ALIAS") {
+                return super.lookupTranslation("FALLBACK", lang);
             }
             return super.lookupTranslation(key, lang);
         }
@@ -885,6 +915,14 @@ describe("TranslateService lookupTranslation overrides", () => {
             ["Hallo", undefined, { key: "TEST", lang: "de" }],
             ["Fallback", undefined, { key: "FALLBACK", lang: "en" }],
         ]);
+    });
+
+    it("passes the requested key and the supplying language when an override redirects", () => {
+        expect(translate.instant("ALIAS")).toEqual("Fallback");
+        expect(interpolate).toHaveBeenCalledWith("Fallback", undefined, {
+            key: "ALIAS",
+            lang: "en",
+        });
     });
 
     it("treats an undefined result as missing for instant and hasTranslationKey", () => {

@@ -118,18 +118,17 @@ const makeObservable = <T>(value: T | Observable<T>): Observable<T> => {
 const RETRY_DELAY_MS = 100;
 const MAX_RETRY_DELAY_MS = 2 ** 31 - 1;
 
-/** A translation together with the context of the source that supplied it. */
+/**
+ * A translation together with the context of the source that supplied it.
+ *
+ * When a lookup override answers a key from a different key, the service
+ * replaces `context.key` with the key originally requested and keeps
+ * `context.lang`, so parsers always see the requested key.
+ */
 export interface TranslationLookupResult {
     translation: InterpolatableTranslation;
     context: InterpolationContext;
 }
-
-/**
- * Results whose context was defaulted because a legacy `getTextToInterpolate()`
- * override did not report one. The outermost lookup replaces their key with the
- * key that was originally requested.
- */
-const unreportedLookups = new WeakSet<TranslationLookupResult>();
 
 /**
  * Whether legacy `getTextToInterpolate()` overrides receive an `onLookup`
@@ -145,15 +144,6 @@ const withLookupContext = <T>(requested: boolean, lookup: () => T): T => {
     } finally {
         lookupContextRequested = previous;
     }
-};
-
-const unreportedLookup = (
-    translation: InterpolatableTranslation,
-    key: string,
-): TranslationLookupResult => {
-    const result = { translation, context: { key } };
-    unreportedLookups.add(result);
-    return result;
 };
 
 @Injectable()
@@ -866,7 +856,8 @@ export class TranslateService implements ITranslateService {
      * Searches `lang` when given; otherwise the current language followed by the
      * fallback chain. Delegates to the parent service when nothing is found.
      * Override this method to customize lookup; the returned context is passed to
-     * the parser and compiled translation functions.
+     * the parser and compiled translation functions. Its `key` is always replaced
+     * with the requested key; `lang` is kept as returned.
      */
     protected lookupTranslation(key: string, lang?: Language): TranslationLookupResult | undefined {
         if (lang) {
@@ -918,9 +909,14 @@ export class TranslateService implements ITranslateService {
         lang?: Language,
         onLookup?: (lookup: TranslationLookupResult) => void,
     ): InterpolatableTranslation | undefined {
+        if (onLookup === undefined) {
+            // The caller discards context, so legacy parents are not offered a callback either.
+            return withLookupContext(false, () => this.lookupTranslation(key, lang))?.translation;
+        }
+
         const result = this.lookupTranslation(key, lang);
         if (result !== undefined) {
-            onLookup?.(result);
+            onLookup(result);
         }
         return result?.translation;
     }
@@ -935,11 +931,12 @@ export class TranslateService implements ITranslateService {
                 ? this.lookupTranslation(key, lang)
                 : this.resolveLegacyTranslation(key, lang);
 
-        // Context defaulted deeper in the chain names a redirected key; report the requested one.
-        if (result !== undefined && unreportedLookups.has(result) && result.context.key !== key) {
-            return unreportedLookup(result.translation, key);
+        // A redirected lookup names the key it was answered from; report the requested one
+        // and keep the language that supplied the translation.
+        if (result === undefined || result.context.key === key) {
+            return result;
         }
-        return result;
+        return { translation: result.translation, context: { ...result.context, key } };
     }
 
     private resolveLegacyTranslation(
@@ -948,7 +945,7 @@ export class TranslateService implements ITranslateService {
     ): TranslationLookupResult | undefined {
         if (!lookupContextRequested) {
             const translation = this.getTextToInterpolate(key, lang);
-            return translation === undefined ? undefined : unreportedLookup(translation, key);
+            return translation === undefined ? undefined : { translation, context: { key } };
         }
 
         let lookup: TranslationLookupResult | undefined;
@@ -959,7 +956,7 @@ export class TranslateService implements ITranslateService {
             return undefined;
         }
         // A legacy override must report context for the value it returns.
-        return lookup?.translation === translation ? lookup : unreportedLookup(translation, key);
+        return lookup?.translation === translation ? lookup : { translation, context: { key } };
     }
 
     protected runInterpolation(
