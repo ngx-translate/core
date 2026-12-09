@@ -29,15 +29,17 @@ export class TranslatePipe implements PipeTransform {
      * @param params - An object, or a string holding a serialized object (e.g. `"{n:1}"`).
      *   `null`/`undefined` = no parameters.
      * @param lang - Language to use instead of the current one; `null`/`undefined` = no override
-     *   (e.g. `lang$ | async`).
+     *   (e.g. `lang$ | async`). The language is not loaded by the pipe: it must already be
+     *   available (e.g. via `use()` or `reloadLang()`), otherwise the fallback or the key is shown.
      */
     transform(
         query: string | null | undefined,
         params?: TranslatePipeParams | null,
         lang?: Language | null,
     ): Translation {
-        // Non-strings can still arrive from JIT, non-strict templates or plain JS: return them as-is
-        if (!isString(query) || !query.length) {
+        // Not `isString()`: arrays of keys from JIT, non-strict templates or plain JS must still
+        // be translated as before
+        if (!query || !query.length) {
             return query;
         }
 

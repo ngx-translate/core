@@ -189,6 +189,17 @@ describe("TranslatePipe (unit)", () => {
             expect(translatePipe.transform(1234 as any)).toBe(1234);
         });
 
+        it("should still translate an array of keys (untyped callers)", () => {
+            translate.setTranslation("en", { HELLO: "Hello", BYE: "Bye" });
+            translate.use("en");
+
+            /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
+            expect(translatePipe.transform(["HELLO", "BYE"] as any)).toEqual({
+                HELLO: "Hello",
+                BYE: "Bye",
+            });
+        });
+
         /*
         it("translate text with 'default' message id" , () => {
             prepare();
