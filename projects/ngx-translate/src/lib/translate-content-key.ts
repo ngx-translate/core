@@ -112,10 +112,6 @@ export class ContentKeyHandler {
     }
 
     private setContent(node: ExtendedNode, content: string): void {
-        if (node.nodeType === Node.TEXT_NODE) {
-            this.renderer.setValue(node, content);
-        } else {
-            this.renderer.setProperty(node, "textContent", content);
-        }
+        this.renderer.setValue(node, content);
     }
 }

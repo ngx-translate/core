@@ -51,6 +51,53 @@ describe("TranslateDirective — deprecated content-as-key", () => {
         expect(deprecationCalls.length).toBe(2);
     });
 
+    it("writes translated text via renderer without global Node", () => {
+        spyOn(console, "warn");
+
+        const textNode = {
+            nodeType: 3,
+            data: "HELLO",
+            textContent: "HELLO",
+            lookupKey: undefined as string | undefined,
+            lastKey: null as string | null,
+            originalContent: undefined as string | undefined,
+            currentValue: undefined as string | undefined,
+        };
+        const textNodes = [textNode];
+        const childNodes = {
+            length: textNodes.length,
+            forEach(cb: (n: unknown) => void) {
+                textNodes.forEach(cb);
+            },
+        } as unknown as NodeList;
+        const el = { nativeElement: { childNodes } } as ElementRef;
+
+        const setValue = jasmine.createSpy("setValue");
+        const renderer = {
+            setValue,
+            setProperty: jasmine.createSpy("setProperty"),
+        } as unknown as Renderer2;
+
+        const svc = {
+            instant: (key: string) => (key === "HELLO" ? "Bonjour" : key),
+            onTranslationRefresh: { pipe: () => ({ subscribe: () => undefined }) },
+        } as unknown as TranslateService;
+
+        const savedNode = (globalThis as { Node?: typeof Node }).Node;
+        try {
+            delete (globalThis as { Node?: typeof Node }).Node;
+
+            const handler = new ContentKeyHandler(el, makeCdRef(), svc, renderer);
+            handler.checkNodes(undefined);
+
+            expect(setValue).toHaveBeenCalledWith(textNode, "Bonjour");
+        } finally {
+            if (savedNode !== undefined) {
+                (globalThis as { Node: typeof Node }).Node = savedNode;
+            }
+        }
+    });
+
     it("includes the offending element as the second console.warn arg", () => {
         const spy = spyOn(console, "warn");
 
