@@ -188,20 +188,19 @@ describe("TranslateDirective (standalone)", () => {
     });
 
     it("should translate when the new key matches the previous translation", () => {
-        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
+        const element = fixture.componentInstance.paddedInterpolatedContentKey.nativeElement;
 
         translate.setTranslation("en", { KEY_A: "KEY_B", KEY_B: "Second" });
-        fixture.componentInstance.weekdayKey.set("KEY_A");
+        fixture.componentInstance.paddedWeekdayKey.set("KEY_A");
         translate.use("en");
         fixture.detectChanges();
         expect(element.textContent).toBe("KEY_B");
 
-        fixture.componentInstance.weekdayKey.set("KEY_B");
-        fixture.detectChanges();
+        fixture.componentInstance.paddedWeekdayKey.set(" KEY_B ");
         fixture.detectChanges();
         translate.use("en");
         fixture.detectChanges();
-        expect(element.textContent).toBe("Second");
+        expect(element.textContent).toBe(" Second ");
     });
 
     it("should recover interpolated content-as-key after a missing translation", () => {
