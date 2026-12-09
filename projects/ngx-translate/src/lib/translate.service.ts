@@ -130,6 +130,8 @@ export class TranslateService implements ITranslateService {
     private readonly mergeLoaderResultWithStore = new WeakSet<
         Observable<InterpolatableTranslationObject>
     >();
+    /** Loader generation that should merge when the registry entry was cleared (#842). */
+    private readonly mergeLoaderResultAtGeneration = new Map<Language, number>();
     // Retain cancellation across registry clears so reset/reload cannot hide older loads.
     private readonly loadCancellation = new Map<Language, ReplaySubject<void>>();
     /** Monotonic generation per language; bumps only when a new load starts (#842). */
@@ -469,7 +471,7 @@ export class TranslateService implements ITranslateService {
                   )
                 : of([]);
             pending.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-                next: (translations) => {
+                next: () => {
                     if (
                         this.lastFallbackRequest !== requestId ||
                         langs.some(
@@ -699,8 +701,13 @@ export class TranslateService implements ITranslateService {
                     if (untracked(() => this.loadGenerations.get(lang)) !== loadGeneration) {
                         return;
                     }
-                    const extend = this.mergeLoaderResultWithStore.has(translations$);
+                    const extend =
+                        this.mergeLoaderResultWithStore.has(translations$) ||
+                        this.mergeLoaderResultAtGeneration.get(lang) === loadGeneration;
                     this.mergeLoaderResultWithStore.delete(translations$);
+                    if (this.mergeLoaderResultAtGeneration.get(lang) === loadGeneration) {
+                        this.mergeLoaderResultAtGeneration.delete(lang);
+                    }
                     this.store.setTranslations(lang, compiled, extend);
                     // Clear before notifying subscribers so isLoading reflects the completed load.
                     this.loadingTranslations.clearIfOwner(lang, translations$);
@@ -1290,6 +1297,10 @@ export class TranslateService implements ITranslateService {
             if (inFlight) {
                 this.mergeLoaderResultWithStore.add(inFlight);
             }
+            const generation = this.loadGenerations.get(lang);
+            if (generation !== undefined && this.loadCancellation.has(lang)) {
+                this.mergeLoaderResultAtGeneration.set(lang, generation);
+            }
         });
     }
 
@@ -1317,7 +1328,8 @@ export class TranslateService implements ITranslateService {
         const replacement = untracked(() => this.loadingTranslations.get(lang));
         if (replacement) {
             replacement.pipe(take(1)).subscribe({
-                next: () => activate(),
+                next: () =>
+                    this.activateLanguageAfterPendingLoad(lang, requestId, loadGeneration),
                 error: (err) => {
                     console.warn(
                         `@ngx-translate/core: failed to load "${lang}". ` +

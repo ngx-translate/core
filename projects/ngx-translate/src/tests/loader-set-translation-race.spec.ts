@@ -1,4 +1,4 @@
-import { Injector } from "@angular/core";
+import { EnvironmentInjector, Injector } from "@angular/core";
 import { fakeAsync, TestBed, tick } from "@angular/core/testing";
 import { Observable, Subject, timer } from "rxjs";
 import { map } from "rxjs/operators";
@@ -12,6 +12,11 @@ import {
 import { provideTestableTranslateService } from "./test-helpers";
 
 type PlainTranslations = Record<string, unknown>;
+
+function destroyInjector(injector: Injector): void {
+    // Angular <20 types Injector.create() as Injector, without destroy().
+    (injector as EnvironmentInjector).destroy();
+}
 
 describe("TranslateService loader vs setTranslation race (#842)", () => {
     let translate: TranslateService;
@@ -79,7 +84,7 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
             reload$.complete();
             expect(service.getTranslations("en") as PlainTranslations).toEqual({ NEW: "new" });
         } finally {
-            injector.destroy();
+            destroyInjector(injector);
         }
     });
 
@@ -100,7 +105,7 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
         const service = injector.get(TranslateService);
         service.use("en");
         service.reloadLang("en");
-        return { service, first$, reload$, destroy: () => injector.destroy() };
+        return { service, first$, reload$, destroy: () => destroyInjector(injector) };
     }
 
     it("keeps manual merges across overlapping reload with manual write before stale response", () => {
@@ -111,6 +116,27 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
             first$.complete();
             reload$.next({ NEW: "new" });
             reload$.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({
+                MANUAL: "manual",
+                NEW: "new",
+            });
+        } finally {
+            destroy();
+        }
+    });
+
+    it("keeps manual merges when the reload response arrives before the stale response", () => {
+        const { service, first$, reload$, destroy } = createOverlappingEnLoads();
+        try {
+            service.setTranslation("en", { MANUAL: "manual" }, true);
+            reload$.next({ NEW: "new" });
+            reload$.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({
+                MANUAL: "manual",
+                NEW: "new",
+            });
+            first$.next({ OLD: "old" });
+            first$.complete();
             expect(service.getTranslations("en") as PlainTranslations).toEqual({
                 MANUAL: "manual",
                 NEW: "new",
@@ -137,6 +163,34 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
         }
     });
 
+    it("keeps manual merges when resetLang clears the registry but the load is still pending", () => {
+        const pending$ = new Subject<TranslationObject>();
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => pending$ },
+                    },
+                }),
+            ],
+        });
+        try {
+            const service = injector.get(TranslateService);
+            service.use("en");
+            service.resetLang("en");
+            service.setTranslation("en", { MANUAL: "manual" }, true);
+            pending$.next({ FROM_LOADER: "loader" });
+            pending$.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({
+                MANUAL: "manual",
+                FROM_LOADER: "loader",
+            });
+        } finally {
+            destroyInjector(injector);
+        }
+    });
+
     it("resetLang without reload still lets a pending loader response populate the store", () => {
         const pending$ = new Subject<TranslationObject>();
         const injector = Injector.create({
@@ -159,7 +213,7 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
                 AFTER_RESET: "value",
             });
         } finally {
-            injector.destroy();
+            destroyInjector(injector);
         }
     });
 
@@ -207,7 +261,7 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
             pending$.complete();
             expect(eventTranslations).toEqual(service.getTranslations("en") as PlainTranslations);
         } finally {
-            injector.destroy();
+            destroyInjector(injector);
         }
     });
 });
