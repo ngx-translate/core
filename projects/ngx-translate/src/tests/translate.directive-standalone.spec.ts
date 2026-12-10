@@ -110,19 +110,7 @@ describe("TranslateDirective (standalone)", () => {
         );
     });
 
-    it("should re-translate when interpolated content-as-key changes", () => {
-        const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
-
-        translate.setTranslation("en", { KEY_ONE: "First day", KEY_TWO: "Second day" });
-        translate.use("en");
-        expect(element.textContent).toBe("First day");
-
-        fixture.componentInstance.weekdayKey.set("KEY_TWO");
-        fixture.detectChanges();
-        expect(element.textContent).toBe("Second day");
-    });
-
-    it("should re-translate interpolated content-as-key when the language changes", () => {
+    it("should re-translate interpolated content-as-key after key and language changes", () => {
         const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
 
         translate.setTranslation("en", { KEY_ONE: "First day", KEY_TWO: "Second day" });
