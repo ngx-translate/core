@@ -233,7 +233,7 @@ describe("TranslateDirective (standalone)", () => {
         expect(element.textContent).toBe(" First ");
     });
 
-    it("should use the updated interpolated key when the language changes in the same pass", () => {
+    it("should use the updated interpolated key after a language change before the next view check", () => {
         const element = fixture.componentInstance.interpolatedContentKey.nativeElement;
 
         translate.setTranslation("en", { KEY_ONE: "First", KEY_TWO: "Second" });
