@@ -31,6 +31,7 @@ import {
     TranslateStore,
     Translation,
     TranslationChangeEvent,
+    TranslationLookupResult,
     TranslationObject,
 } from "../public-api";
 import { provideTestableTranslateService, TestableTranslateService } from "./test-helpers";
@@ -605,6 +606,9 @@ describe("TranslateService lookup context callbacks", () => {
             if (key === "BRITISH") {
                 return super.getTextToInterpolate(key, "en-GB", onLookup);
             }
+            if (key === "ALIAS") {
+                return super.getTextToInterpolate("INNER", lang, onLookup);
+            }
 
             const translation = super.getTextToInterpolate(key, lang, onLookup);
             if (key === "REPLACED") {
@@ -686,6 +690,14 @@ describe("TranslateService lookup context callbacks", () => {
         });
     });
 
+    it("passes the requested key when an override redirects to a reported store hit", () => {
+        expect(translate.instant("ALIAS")).toEqual("Inner value");
+        expect(interpolate).toHaveBeenCalledWith("Inner value", undefined, {
+            key: "ALIAS",
+            lang: "en",
+        });
+    });
+
     it("accepts reported context from a custom source without looking in the store", () => {
         expect(translate.instant("CUSTOM", { name: "Ada" })).toEqual("Custom Ada");
         expect(lookup).not.toHaveBeenCalled();
@@ -725,6 +737,206 @@ describe("TranslateService lookup context callbacks", () => {
             ["Inner value", undefined, { key: "INNER", lang: "en" }],
             ["Outer value", undefined, { key: "OUTER", lang: "de" }],
         ]);
+    });
+});
+
+describe("TranslateService legacy parent lookups", () => {
+    /** Legacy override that answers SOURCE without reporting lookup context. */
+    @Injectable()
+    class SilentParentTranslateService extends TranslateService {
+        readonly receivedCallback: boolean[] = [];
+
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+            onLookup?: (lookup: TranslationLookupResult) => void,
+        ): InterpolatableTranslation | undefined {
+            this.receivedCallback.push(onLookup !== undefined);
+            if (key === "SOURCE") {
+                return "OK";
+            }
+            return super.getTextToInterpolate(key, lang, onLookup);
+        }
+    }
+
+    @Injectable()
+    class LegacyRedirectingTranslateService extends TranslateService {
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+            onLookup?: (lookup: TranslationLookupResult) => void,
+        ): InterpolatableTranslation | undefined {
+            return super.getTextToInterpolate(key === "ALIAS" ? "SOURCE" : key, lang, onLookup);
+        }
+    }
+
+    /** Legacy override that does not forward the lookup callback. */
+    @Injectable()
+    class NonForwardingTranslateService extends TranslateService {
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+        ): InterpolatableTranslation | undefined {
+            return super.getTextToInterpolate(key, lang);
+        }
+    }
+
+    @Injectable()
+    class RedirectingTranslateService extends TranslateService {
+        protected override lookupTranslation(
+            key: string,
+            lang?: string,
+        ): TranslationLookupResult | undefined {
+            return super.lookupTranslation(key === "ALIAS" ? "SOURCE" : key, lang);
+        }
+    }
+
+    let parent: SilentParentTranslateService;
+    let childInjector: EnvironmentInjector | undefined;
+
+    beforeEach(() => {
+        TestBed.configureTestingModule({
+            providers: [
+                provideTranslateService(),
+                { provide: TranslateService, useClass: SilentParentTranslateService },
+            ],
+        });
+        parent = TestBed.inject(TranslateService) as SilentParentTranslateService;
+        parent.setTranslation("en", {});
+        parent.use("en");
+    });
+
+    afterEach(() => {
+        childInjector?.destroy();
+        childInjector = undefined;
+    });
+
+    function createChild(serviceClass?: typeof TranslateService): TranslateService {
+        // Angular <20 types Injector.create() as Injector, without destroy().
+        childInjector = Injector.create({
+            providers: [
+                provideChildTranslateService(),
+                ...(serviceClass ? [{ provide: TranslateService, useClass: serviceClass }] : []),
+            ],
+            parent: TestBed.inject(Injector),
+        }) as EnvironmentInjector;
+        return childInjector.get(TranslateService);
+    }
+
+    for (const [name, serviceClass] of [
+        ["legacy getTextToInterpolate", LegacyRedirectingTranslateService],
+        ["lookupTranslation", RedirectingTranslateService],
+    ] as const) {
+        it(`passes the requested key when a ${name} child redirects to a silent legacy parent`, () => {
+            const child = createChild(serviceClass);
+            const interpolate = spyOn(
+                childInjector!.get(TranslateParser),
+                "interpolate",
+            ).and.callThrough();
+
+            expect(child.instant("ALIAS")).toEqual("OK");
+            expect(interpolate).toHaveBeenCalledWith("OK", undefined, { key: "ALIAS" });
+        });
+    }
+
+    it("does not pass a lookup callback to a legacy override from hasTranslationKey()", () => {
+        expect(parent.hasTranslationKey("SOURCE")).toBeTrue();
+        expect(parent.hasTranslationKey("MISSING")).toBeFalse();
+        expect(createChild().hasTranslationKey("SOURCE")).toBeTrue();
+        expect(parent.receivedCallback).toEqual([false, false, false]);
+    });
+
+    it("still passes a lookup callback to a legacy override from instant()", () => {
+        expect(parent.instant("SOURCE")).toEqual("OK");
+        expect(createChild().instant("SOURCE")).toEqual("OK");
+        expect(parent.receivedCallback).toEqual([true, true]);
+    });
+
+    it("does not pass a lookup callback to a legacy parent when the child omitted it", () => {
+        expect(createChild(NonForwardingTranslateService).instant("SOURCE")).toEqual("OK");
+        expect(parent.receivedCallback).toEqual([false]);
+    });
+});
+
+describe("TranslateService lookupTranslation overrides", () => {
+    @Injectable()
+    class StructuredLookupTranslateService extends TranslateService {
+        protected override lookupTranslation(
+            key: string,
+            lang?: string,
+        ): TranslationLookupResult | undefined {
+            if (key === "SAME_TEXT") {
+                // Same text exists in "de", but the value is taken from "en".
+                const translation = this.store.getTranslationValue("en", key);
+                return translation === undefined
+                    ? undefined
+                    : { translation, context: { key, lang: "en" } };
+            }
+            if (key === "HIDDEN") {
+                return undefined;
+            }
+            if (key === "ALIAS") {
+                return super.lookupTranslation("FALLBACK", lang);
+            }
+            return super.lookupTranslation(key, lang);
+        }
+    }
+
+    let translate: TranslateService;
+    let interpolate: jasmine.Spy<TranslateParser["interpolate"]>;
+
+    beforeEach(() => {
+        TestBed.configureTestingModule({
+            providers: [
+                provideTranslateService(),
+                { provide: TranslateService, useClass: StructuredLookupTranslateService },
+            ],
+        });
+        translate = TestBed.inject(TranslateService);
+        translate.setTranslation("de", { SAME_TEXT: "OK", HIDDEN: "Stored", TEST: "Hallo" });
+        translate.setTranslation("en", { SAME_TEXT: "OK", FALLBACK: "Fallback" });
+        translate.setFallbackLang("en");
+        translate.use("de");
+        interpolate = spyOn(TestBed.inject(TranslateParser), "interpolate").and.callThrough();
+    });
+
+    it("uses the context returned with the translation even when texts are identical", () => {
+        expect(translate.instant("SAME_TEXT")).toEqual("OK");
+        expect(interpolate).toHaveBeenCalledWith("OK", undefined, {
+            key: "SAME_TEXT",
+            lang: "en",
+        });
+    });
+
+    it("reports current and fallback languages from the default lookup", () => {
+        translate.instant("TEST");
+        translate.instant("FALLBACK");
+        expect(interpolate.calls.allArgs()).toEqual([
+            ["Hallo", undefined, { key: "TEST", lang: "de" }],
+            ["Fallback", undefined, { key: "FALLBACK", lang: "en" }],
+        ]);
+    });
+
+    it("passes the requested key and the supplying language when an override redirects", () => {
+        expect(translate.instant("ALIAS")).toEqual("Fallback");
+        expect(interpolate).toHaveBeenCalledWith("Fallback", undefined, {
+            key: "ALIAS",
+            lang: "en",
+        });
+    });
+
+    it("treats an undefined result as missing for instant and hasTranslationKey", () => {
+        expect(translate.instant("HIDDEN")).toEqual("HIDDEN");
+        expect(translate.hasTranslationKey("HIDDEN")).toBeFalse();
+        expect(translate.hasTranslationKey("TEST")).toBeTrue();
+    });
+
+    it("still answers the deprecated getTextToInterpolate through lookupTranslation", () => {
+        const service = translate as unknown as {
+            getTextToInterpolate(key: string): unknown;
+        };
+        expect(service.getTextToInterpolate("HIDDEN")).toBeUndefined();
+        expect(service.getTextToInterpolate("TEST")).toEqual("Hallo");
     });
 });
 

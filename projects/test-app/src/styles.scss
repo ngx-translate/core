@@ -72,9 +72,26 @@ header {
     }
 }
 
+.header-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: space-between;
+    align-items: flex-end;
+}
+
+.header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+}
+
 nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 1rem;
+    max-width: 100%;
     background: var(--glass);
     backdrop-filter: blur(8px);
     padding: 0.5rem;
@@ -180,6 +197,17 @@ nav {
             margin-right: 0.5rem;
         }
     }
+}
+
+/* Compact .sub-card used as a button; must follow .sub-card to override it. */
+.reload-button {
+    padding: 0.5rem 1rem;
+    margin: 0;
+    min-width: auto;
+    min-height: auto;
+    font-size: 0.75rem;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
 }
 
 code {
