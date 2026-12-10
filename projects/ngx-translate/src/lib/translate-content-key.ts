@@ -3,21 +3,13 @@ import { TranslateService } from "./translate.service";
 import { InterpolationParameters, StrictTranslation } from "./translate.service.interface";
 import { isDefinedAndNotNull, isString } from "./util";
 
-interface ExtendedNode extends Text {
-    originalContent: string;
-    currentValue: string;
-    lookupKey: string;
-    lastKey: string | null;
-    data: string;
-}
-
 /**
  * @deprecated Using element content as a translation key is deprecated and
  * will be removed in v19. Use `[translate]="'KEY'"` or `*translateBlock="let t"`
  * instead.
  */
 export class ContentKeyHandler {
-    private lastParams?: InterpolationParameters;
+    private readonly renderedNodes = new WeakMap<Text, { source: string; output: string }>();
 
     constructor(
         private element: ElementRef,
@@ -40,78 +32,44 @@ export class ContentKeyHandler {
 
     checkNodes(currentParams: InterpolationParameters | undefined, forceUpdate = false): void {
         const nodes: NodeList = this.element.nativeElement.childNodes;
-        if (!nodes.length) {
-            return;
-        }
 
-        nodes.forEach((n) => {
-            const node = n as ExtendedNode;
-            if (node.nodeType === 3) {
-                let key!: string;
-                if (forceUpdate) {
-                    node.lastKey = null;
-                }
-                if (isDefinedAndNotNull(node.lookupKey)) {
-                    key = node.lookupKey;
-                } else {
-                    const content = this.getContent(node);
-                    const trimmedContent = content.trim();
-                    if (trimmedContent.length) {
-                        node.lookupKey = trimmedContent;
-                        if (content !== node.currentValue) {
-                            key = trimmedContent;
-                            node.originalContent = content || node.originalContent;
-                        } else if (node.originalContent) {
-                            key = node.originalContent.trim();
-                        }
-                    }
-                }
-                this.updateValue(key, node, currentParams);
+        nodes.forEach((node) => {
+            if (node.nodeType !== 3) {
+                return;
             }
+
+            const textNode = node as Text;
+            let source = textNode.textContent ?? textNode.data;
+            const previous = this.renderedNodes.get(textNode);
+            if (previous?.output === source) {
+                if (!forceUpdate) {
+                    return;
+                }
+
+                source = previous.source;
+            }
+
+            const key = source.trim();
+            if (!key) {
+                this.renderedNodes.delete(textNode);
+                return;
+            }
+
+            const translation: StrictTranslation = this.translateService.instant(
+                key,
+                currentParams,
+            );
+            let value = source;
+            if (isString(translation)) {
+                value = translation;
+            } else if (isDefinedAndNotNull(translation)) {
+                value = JSON.stringify(translation);
+            }
+
+            const output = source.replace(key, value);
+            this.renderer.setValue(textNode, output);
+            this.renderedNodes.set(textNode, { source, output });
+            this.changeDetectorRef.markForCheck();
         });
-    }
-
-    private updateValue(
-        key: string,
-        node: ExtendedNode,
-        currentParams: InterpolationParameters | undefined,
-    ): void {
-        if (!key) {
-            return;
-        }
-
-        if (node.lastKey === key && this.lastParams === currentParams) {
-            return;
-        }
-
-        this.lastParams = currentParams;
-
-        const res: StrictTranslation = this.translateService.instant(key, currentParams);
-
-        if (res !== key || !node.lastKey) {
-            node.lastKey = key;
-        }
-        if (!node.originalContent) {
-            node.originalContent = this.getContent(node);
-        }
-
-        if (isString(res)) {
-            node.currentValue = res;
-        } else if (!isDefinedAndNotNull(res)) {
-            node.currentValue = node.originalContent || key;
-        } else {
-            node.currentValue = JSON.stringify(res);
-        }
-
-        this.setContent(node, node.originalContent.replace(key, node.currentValue));
-        this.changeDetectorRef.markForCheck();
-    }
-
-    private getContent(node: ExtendedNode): string {
-        return (isDefinedAndNotNull(node.textContent) ? node.textContent : node.data) as string;
-    }
-
-    private setContent(node: ExtendedNode, content: string): void {
-        this.renderer.setValue(node, content);
     }
 }
