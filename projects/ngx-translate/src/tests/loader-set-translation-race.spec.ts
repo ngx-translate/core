@@ -108,6 +108,7 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
         return { service, first$, reload$, destroy: () => destroyInjector(injector) };
     }
 
+
     it("keeps manual merges across overlapping reload with manual write before stale response", () => {
         const { service, first$, reload$, destroy } = createOverlappingEnLoads();
         try {
@@ -137,6 +138,24 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
             });
             first$.next({ OLD: "old" });
             first$.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({
+                MANUAL: "manual",
+                NEW: "new",
+            });
+        } finally {
+            destroy();
+        }
+    });
+
+    it("does not let a superseded load consume the merge flag for the replacement load", () => {
+        const { service, first$, reload$, destroy } = createOverlappingEnLoads();
+        try {
+            service.setTranslation("en", { MANUAL: "manual" }, true);
+            // Stale response is superseded but still had a registry token during overlap.
+            first$.next({ OLD: "old" });
+            first$.complete();
+            reload$.next({ NEW: "new" });
+            reload$.complete();
             expect(service.getTranslations("en") as PlainTranslations).toEqual({
                 MANUAL: "manual",
                 NEW: "new",

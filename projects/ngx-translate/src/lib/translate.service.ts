@@ -130,8 +130,8 @@ export class TranslateService implements ITranslateService {
     private readonly mergeLoaderResultWithStore = new WeakSet<
         Observable<InterpolatableTranslationObject>
     >();
-    /** Loader generation that should merge when the registry entry was cleared (#842). */
-    private readonly mergeLoaderResultAtGeneration = new Map<Language, number>();
+    /** Loader generations that should merge when the registry entry was cleared (#842). */
+    private readonly mergeLoaderResultAtGeneration = new Map<Language, Set<number>>();
     // Retain cancellation across registry clears so reset/reload cannot hide older loads.
     private readonly loadCancellation = new Map<Language, ReplaySubject<void>>();
     /** Monotonic generation per language; bumps only when a new load starts (#842). */
@@ -644,6 +644,10 @@ export class TranslateService implements ITranslateService {
 
         const loadGeneration = (this.loadGenerations.get(lang) ?? 0) + 1;
         this.loadGenerations.set(lang, loadGeneration);
+        const mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+        if (mergeGenerations?.size) {
+            mergeGenerations.add(loadGeneration);
+        }
 
         const retryConfig: TranslateRetryConfig =
             typeof this.retry === "number" ? { count: this.retry } : this.retry;
@@ -701,11 +705,13 @@ export class TranslateService implements ITranslateService {
                     if (untracked(() => this.loadGenerations.get(lang)) !== loadGeneration) {
                         return;
                     }
+                    const mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
                     const extend =
                         this.mergeLoaderResultWithStore.has(translations$) ||
-                        this.mergeLoaderResultAtGeneration.get(lang) === loadGeneration;
+                        (mergeGenerations?.has(loadGeneration) ?? false);
                     this.mergeLoaderResultWithStore.delete(translations$);
-                    if (this.mergeLoaderResultAtGeneration.get(lang) === loadGeneration) {
+                    mergeGenerations?.delete(loadGeneration);
+                    if (mergeGenerations?.size === 0) {
                         this.mergeLoaderResultAtGeneration.delete(lang);
                     }
                     this.store.setTranslations(lang, compiled, extend);
@@ -776,10 +782,12 @@ export class TranslateService implements ITranslateService {
         translations: TranslationObject,
         shouldMerge = false,
     ): void {
-        this.markManualTranslationDuringLoad(lang);
-        const interpolatableTranslations: InterpolatableTranslationObject =
-            this.compiler.compileTranslations(translations, lang);
-        this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
+        untracked(() => {
+            this.markManualTranslationDuringLoad(lang);
+            const interpolatableTranslations: InterpolatableTranslationObject =
+                this.compiler.compileTranslations(translations, lang);
+            this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
+        });
     }
 
     /**
@@ -796,8 +804,10 @@ export class TranslateService implements ITranslateService {
         translations: InterpolatableTranslationObject,
         shouldMerge = false,
     ): void {
-        this.markManualTranslationDuringLoad(lang);
-        this.store.setTranslations(lang, translations, shouldMerge);
+        untracked(() => {
+            this.markManualTranslationDuringLoad(lang);
+            this.store.setTranslations(lang, translations, shouldMerge);
+        });
     }
 
     public getLangs(): readonly Language[] {
@@ -1292,16 +1302,19 @@ export class TranslateService implements ITranslateService {
     }
 
     private markManualTranslationDuringLoad(lang: Language): void {
-        untracked(() => {
-            const inFlight = this.loadingTranslations.get(lang);
-            if (inFlight) {
-                this.mergeLoaderResultWithStore.add(inFlight);
+        const inFlight = untracked(() => this.loadingTranslations.get(lang));
+        if (inFlight) {
+            this.mergeLoaderResultWithStore.add(inFlight);
+        }
+        const generation = untracked(() => this.loadGenerations.get(lang));
+        if (generation !== undefined && untracked(() => this.loadCancellation.has(lang))) {
+            let mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+            if (!mergeGenerations) {
+                mergeGenerations = new Set();
+                this.mergeLoaderResultAtGeneration.set(lang, mergeGenerations);
             }
-            const generation = this.loadGenerations.get(lang);
-            if (generation !== undefined && this.loadCancellation.has(lang)) {
-                this.mergeLoaderResultAtGeneration.set(lang, generation);
-            }
-        });
+            mergeGenerations.add(generation);
+        }
     }
 
     private activateLanguageAfterPendingLoad(
