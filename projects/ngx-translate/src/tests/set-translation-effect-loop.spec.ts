@@ -1,6 +1,13 @@
 import { effect, Injector, runInInjectionContext, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { provideTranslateLoader, provideTranslateService, TranslateService } from "../public-api";
+import { Observable, of, Subject } from "rxjs";
+import {
+    provideTranslateLoader,
+    provideTranslateService,
+    TranslateLoader,
+    TranslateService,
+    TranslationObject,
+} from "../public-api";
 import { TranslateStore } from "../lib/translate.store";
 import { FakeLoader } from "./test-helpers";
 
@@ -80,6 +87,39 @@ describe("issue #1633 — translation mutators must not leak signal reads into t
         expect(
             effectRunsWhenCalling(injector, () => service.setTranslation("en", { A: "a" }, true)),
         ).toBe(1);
+    });
+
+    it("service.setTranslation('en') does not re-trigger the effect when another language loads", () => {
+        const fr$ = new Subject<TranslationObject>();
+        class LangLoader implements TranslateLoader {
+            getTranslation(lang: string): Observable<TranslationObject> {
+                return lang === "fr" ? fr$ : of({ A: "a" });
+            }
+        }
+        TestBed.configureTestingModule({
+            providers: [provideTranslateService({ loader: provideTranslateLoader(LangLoader) })],
+        });
+        const service = TestBed.inject(TranslateService);
+        const injector = TestBed.inject(Injector);
+        const trigger = signal(0);
+        let runCount = 0;
+        let didRun = false;
+        runInInjectionContext(injector, () => {
+            effect(() => {
+                trigger();
+                runCount++;
+                if (!didRun) {
+                    didRun = true;
+                    service.setTranslation("en", { A: "a" }, true);
+                }
+            });
+        });
+        TestBed.flushEffects();
+        expect(runCount).toBe(1);
+        service.use("fr");
+        TestBed.flushEffects();
+        expect(runCount).toBe(1);
+        fr$.complete();
     });
 
     it("service.set inside an effect does not re-trigger the effect [invariant]", () => {
