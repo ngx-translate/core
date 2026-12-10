@@ -85,6 +85,20 @@ describe("ContentKeyHandler", () => {
         expect(instant).not.toHaveBeenCalled();
     });
 
+    it("keeps the binding blank when it is cleared before a forced refresh", () => {
+        const instant = jasmine.createSpy("instant").and.returnValue("First");
+        const { handler, el } = makeHandler("KEY_ONE", instant);
+        handler.checkNodes(undefined);
+        expect(textOf(el)).toBe("First");
+
+        el.firstChild!.textContent = "";
+        instant.calls.reset();
+        handler.checkNodes(undefined, true);
+
+        expect(instant).not.toHaveBeenCalled();
+        expect(textOf(el)).toBe("");
+    });
+
     it("refreshes from the stored key when an empty translation leaves whitespace-only DOM", () => {
         const instant = jasmine.createSpy("instant").and.callFake((key: string) => translations[key] ?? key);
         const { handler, el } = makeHandler(" TEST ", instant);
@@ -92,6 +106,7 @@ describe("ContentKeyHandler", () => {
         handler.checkNodes(undefined);
         expect(textOf(el).trim()).toBe("");
 
+        instant.calls.reset();
         handler.checkNodes(undefined, true);
         expect(instant).toHaveBeenCalledWith("TEST", undefined);
     });
@@ -106,6 +121,7 @@ describe("ContentKeyHandler", () => {
         handler.checkNodes(undefined);
         expect(textOf(el)).toBe("");
 
+        instant.calls.reset();
         handler.checkNodes(undefined, true);
         expect(instant).toHaveBeenCalledWith("TEST", undefined);
     });

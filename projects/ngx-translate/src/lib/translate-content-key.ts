@@ -58,14 +58,10 @@ export class ContentKeyHandler {
             if (forceUpdate) {
                 if (!trimmedContent.length) {
                     const storedKey = node.originalContent?.trim();
-                    if (!storedKey || !node.lastKey) {
-                        this.clearKeyState(node);
-                        this.setContent(node, content);
-                    } else if (node.lastKey === storedKey || content.length > 0) {
+                    if (!sourceChanged && storedKey) {
                         this.updateValue(storedKey, node, currentParams, true);
                     } else {
                         this.clearKeyState(node);
-                        this.setContent(node, content);
                     }
                     return;
                 }
