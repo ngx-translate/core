@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, ElementRef } from "@angular/core";
+import { ChangeDetectorRef, ElementRef, Renderer2 } from "@angular/core";
 import { TranslateService } from "./translate.service";
 import { InterpolationParameters, StrictTranslation } from "./translate.service.interface";
 import { isDefinedAndNotNull, isString } from "./util";
@@ -23,6 +23,7 @@ export class ContentKeyHandler {
         private element: ElementRef,
         private changeDetectorRef: ChangeDetectorRef,
         private translateService: TranslateService,
+        private renderer: Renderer2,
     ) {
         // Pass the offending element as a second `console.warn` arg so DevTools
         // can highlight it. Warn per element rather than once-per-page because
@@ -165,10 +166,6 @@ export class ContentKeyHandler {
     }
 
     private setContent(node: ExtendedNode, content: string): void {
-        if (isDefinedAndNotNull(node.textContent)) {
-            node.textContent = content;
-        } else {
-            node.data = content;
-        }
+        this.renderer.setValue(node, content);
     }
 }

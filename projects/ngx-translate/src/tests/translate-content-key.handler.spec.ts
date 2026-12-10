@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, ElementRef } from "@angular/core";
+import { ChangeDetectorRef, ElementRef, Renderer2 } from "@angular/core";
 import { ContentKeyHandler } from "../lib/translate-content-key";
 import { TranslateService } from "../lib/translate.service";
 
@@ -16,7 +16,12 @@ describe("ContentKeyHandler", () => {
         const elementRef = { nativeElement: el } as ElementRef;
         const cdRef = { markForCheck: jasmine.createSpy("markForCheck") } as unknown as ChangeDetectorRef;
         const translateService = { instant } as unknown as TranslateService;
-        const handler = new ContentKeyHandler(elementRef, cdRef, translateService);
+        const renderer = {
+            setValue: (node: Text, value: string) => {
+                node.data = value;
+            },
+        } as Renderer2;
+        const handler = new ContentKeyHandler(elementRef, cdRef, translateService, renderer);
         return { handler, el, cdRef, translateService };
     };
 

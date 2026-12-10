@@ -5,6 +5,7 @@ import {
     Directive,
     effect,
     ElementRef,
+    Renderer2,
     inject,
     Injector,
     Input,
@@ -30,6 +31,7 @@ import { ContentKeyHandler } from "./translate-content-key";
 export class TranslateDirective implements AfterViewChecked {
     private translateService = inject(TranslateService);
     private element = inject(ElementRef);
+    private renderer = inject(Renderer2);
     private destroyRef = inject(DestroyRef);
     private changeDetectorRef = inject(ChangeDetectorRef);
     private injector = inject(Injector);
@@ -99,6 +101,7 @@ export class TranslateDirective implements AfterViewChecked {
                 this.element,
                 this.changeDetectorRef,
                 this.translateService,
+                this.renderer,
             );
         }
 
@@ -141,7 +144,7 @@ export class TranslateDirective implements AfterViewChecked {
             text = JSON.stringify(value);
         }
 
-        el.textContent = text;
+        this.renderer.setProperty(el, "textContent", text);
         this.changeDetectorRef.markForCheck();
     }
 }
