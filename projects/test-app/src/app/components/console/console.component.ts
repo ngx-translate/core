@@ -72,9 +72,12 @@ import { ConsoleLogService } from "../../services/console-log.service";
     `,
     styles: `
         :host {
-            position: fixed;
+            position: sticky;
             bottom: 1rem;
-            right: 1rem;
+            display: block;
+            width: fit-content;
+            max-width: 100%;
+            margin-left: auto;
             z-index: 1000;
             font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
             font-size: 0.7rem;
@@ -82,7 +85,7 @@ import { ConsoleLogService } from "../../services/console-log.service";
 
         .console {
             width: 520px;
-            max-width: calc(100vw - 2rem);
+            max-width: 100%;
             background: rgba(17, 24, 39, 0.78);
             backdrop-filter: blur(10px);
             -webkit-backdrop-filter: blur(10px);

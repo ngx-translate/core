@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=DM+Mono:wght@400;500&display=swap");
 
 :root {
-    --primary: #6366f1;
+    --primary: #5558ce;
     --primary-hover: #4f46e5;
     --secondary: #64748b;
     --accent: #10b981;
@@ -160,7 +160,7 @@ nav {
 
 .demo-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
     gap: 1.5rem;
     margin-top: 1.5rem;
 }
@@ -171,7 +171,9 @@ nav {
     padding: 1.5rem;
     border: 1px solid var(--border);
 
+    h3,
     h4 {
+        overflow-wrap: anywhere;
         margin-bottom: 1rem;
         font-size: 1rem;
         font-weight: 600;
@@ -196,6 +198,15 @@ nav {
             font-weight: 500;
             margin-right: 0.5rem;
         }
+    }
+}
+
+@media (max-width: 480px) {
+    body,
+    .card,
+    .sub-card,
+    .info-box {
+        padding: 1rem;
     }
 }
 

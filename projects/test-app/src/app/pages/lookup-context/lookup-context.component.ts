@@ -72,7 +72,7 @@ const providersFor = (serviceClass: typeof TranslateService) => [
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <div class="sub-card">
-            <h4>{{ title() }}</h4>
+            <h3>{{ title() }}</h3>
             @for (key of keys; track key) {
                 <div class="translation-item">
                     <span class="key">{{ key }}</span>
@@ -123,10 +123,11 @@ class StructuredLookupHostComponent {}
         <div class="card">
             <h2>Lookup context (#1693)</h2>
             <div class="info-box">
-                Active language <code>de</code>, fallback <code>en</code>. Each value shows the
-                language reported to the parser in brackets. Both services take
-                <code>status.ok</code> from <code>en</code>, while <code>de</code> has the identical
-                text.
+                This example always uses German with English as the fallback, regardless of the root
+                language. Brackets show the language the parser receives. Both services read
+                <code>status.ok</code> from English. The text is “OK” in both languages, so the
+                deprecated override reports <code>[de]</code>. The new hook correctly reports
+                <code>[en]</code>.
             </div>
             <div class="demo-grid">
                 <app-legacy-lookup-host />
