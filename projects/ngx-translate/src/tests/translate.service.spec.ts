@@ -791,6 +791,36 @@ describe("TranslateService legacy parent lookups", () => {
         }
     }
 
+    @Injectable()
+    class EnglishOnlyChild extends TranslateService {
+        protected override lookupTranslation(
+            key: string,
+            lang?: string,
+        ): TranslationLookupResult | undefined {
+            const result = super.lookupTranslation(key, lang);
+            return result?.context.lang === "en" ? result : undefined;
+        }
+    }
+
+    @Injectable()
+    class LegacyEnglishChild extends TranslateService {
+        protected override getTextToInterpolate(
+            key: string,
+            lang?: string,
+            onLookup?: (lookup: TranslationLookupResult) => void,
+        ): InterpolatableTranslation | undefined {
+            let reported: TranslationLookupResult | undefined;
+            const translation = super.getTextToInterpolate(key, lang, (hit) => {
+                reported = hit;
+            });
+            if (translation === undefined || (reported && reported.context.lang !== "en")) {
+                return undefined;
+            }
+            onLookup?.(reported ?? { translation, context: { key, lang: "en" } });
+            return translation;
+        }
+    }
+
     let parent: SilentParentTranslateService;
     let childInjector: EnvironmentInjector | undefined;
 
@@ -838,6 +868,30 @@ describe("TranslateService legacy parent lookups", () => {
             expect(interpolate).toHaveBeenCalledWith("OK", undefined, { key: "ALIAS" });
         });
     }
+
+    for (const service of [EnglishOnlyChild, LegacyEnglishChild]) {
+        it(`preserves parent context for ${service.name} during existence checks`, () => {
+            parent.setTranslation("en", { TEST: "Hello" });
+            parent.setTranslation("de", { TEST: "Hallo" });
+            const child = createChild(service);
+
+            expect(child.instant("TEST")).toBe("Hello");
+            expect(child.hasTranslationKey("TEST")).toBeTrue();
+            expect(child.hasTranslationKey("TEST", "de")).toBeFalse();
+            expect(parent.receivedCallback).toEqual([true, true, true]);
+        });
+    }
+
+    it("lets a legacy child supply context when the parent reports none", () => {
+        const child = createChild(LegacyEnglishChild);
+        const interpolate = spyOn(
+            childInjector!.get(TranslateParser),
+            "interpolate",
+        ).and.callThrough();
+
+        expect(child.instant("SOURCE")).toBe("OK");
+        expect(interpolate).toHaveBeenCalledWith("OK", undefined, { key: "SOURCE", lang: "en" });
+    });
 
     it("does not pass a lookup callback to a legacy override from hasTranslationKey()", () => {
         expect(parent.hasTranslationKey("SOURCE")).toBeTrue();

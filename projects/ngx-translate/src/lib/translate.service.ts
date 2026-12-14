@@ -130,22 +130,6 @@ export interface TranslationLookupResult {
     context: InterpolationContext;
 }
 
-/**
- * Whether legacy `getTextToInterpolate()` overrides receive an `onLookup`
- * callback. Existence checks never supplied one, so they switch it off.
- */
-let lookupContextRequested = true;
-
-const withLookupContext = <T>(requested: boolean, lookup: () => T): T => {
-    const previous = lookupContextRequested;
-    lookupContextRequested = requested;
-    try {
-        return lookup();
-    } finally {
-        lookupContextRequested = previous;
-    }
-};
-
 @Injectable()
 export class TranslateService implements ITranslateService {
     protected readonly loadingTranslations = new LoadingTranslationsRegistry();
@@ -818,7 +802,7 @@ export class TranslateService implements ITranslateService {
         interpolateParams?: InterpolationParameters,
         lang?: Language,
     ): StrictTranslation | Observable<StrictTranslation> {
-        const lookup = withLookupContext(true, () => this.resolveTranslation(key, lang));
+        const lookup = this.resolveTranslation(key, lang);
 
         if (isDefinedAndNotNull(lookup?.translation)) {
             return this.runInterpolation(lookup.translation, interpolateParams, lookup.context);
@@ -860,12 +844,16 @@ export class TranslateService implements ITranslateService {
      * with the requested key; `lang` is kept as returned.
      */
     protected lookupTranslation(key: string, lang?: Language): TranslationLookupResult | undefined {
+        return this.lookupInStore(key, lang) ?? this.parent?.resolveTranslation(key, lang);
+    }
+
+    private lookupInStore(key: string, lang?: Language): TranslationLookupResult | undefined {
         if (lang) {
             const res = this.store.getTranslationValue(lang, key);
             if (res !== undefined) {
                 return { translation: res, context: { key, lang } };
             }
-            return this.parent?.resolveTranslation(key, lang);
+            return undefined;
         }
 
         const currentLang = this.getCurrentLang();
@@ -894,7 +882,7 @@ export class TranslateService implements ITranslateService {
             };
         }
 
-        return this.parent?.resolveTranslation(key, lang);
+        return undefined;
     }
 
     /**
@@ -909,22 +897,22 @@ export class TranslateService implements ITranslateService {
         lang?: Language,
         onLookup?: (lookup: TranslationLookupResult) => void,
     ): InterpolatableTranslation | undefined {
-        if (onLookup === undefined) {
-            // The caller discards context, so legacy parents are not offered a callback either.
-            return withLookupContext(false, () => this.lookupTranslation(key, lang))?.translation;
-        }
+        const customLookup =
+            this.lookupTranslation !== TranslateService.prototype.lookupTranslation;
+        const result = customLookup
+            ? this.lookupTranslation(key, lang)
+            : this.lookupInStore(key, lang);
 
-        const result = this.lookupTranslation(key, lang);
+        // Forward the actual callback so legacy parents can also choose to stay silent.
+        if (!customLookup && result === undefined) {
+            return this.parent?.getTextToInterpolate(key, lang, onLookup);
+        }
         if (result !== undefined) {
-            onLookup(result);
+            onLookup?.(result);
         }
         return result?.translation;
     }
 
-    /**
-     * Single entry point for lookups: uses `lookupTranslation()` unless a subclass
-     * still overrides the deprecated `getTextToInterpolate()`.
-     */
     private resolveTranslation(key: string, lang?: Language): TranslationLookupResult | undefined {
         const result =
             this.getTextToInterpolate === TranslateService.prototype.getTextToInterpolate
@@ -943,11 +931,6 @@ export class TranslateService implements ITranslateService {
         key: string,
         lang?: Language,
     ): TranslationLookupResult | undefined {
-        if (!lookupContextRequested) {
-            const translation = this.getTextToInterpolate(key, lang);
-            return translation === undefined ? undefined : { translation, context: { key } };
-        }
-
         let lookup: TranslationLookupResult | undefined;
         const translation = this.getTextToInterpolate(key, lang, (result) => {
             lookup = result;
@@ -1239,9 +1222,7 @@ export class TranslateService implements ITranslateService {
             return false;
         }
 
-        return withLookupContext(false, () =>
-            isDefinedAndNotNull(this.resolveTranslation(key, lang)?.translation),
-        );
+        return isDefinedAndNotNull(this.getTextToInterpolate(key, lang));
     }
 
     /**
