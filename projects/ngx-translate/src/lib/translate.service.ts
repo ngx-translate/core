@@ -130,6 +130,14 @@ export interface TranslationLookupResult {
     context: InterpolationContext;
 }
 
+// A legacy override can return a value silently or explicitly report a key without a language.
+class UnreportedLookup implements TranslationLookupResult {
+    constructor(
+        public translation: InterpolatableTranslation,
+        public context: InterpolationContext,
+    ) {}
+}
+
 @Injectable()
 export class TranslateService implements ITranslateService {
     protected readonly loadingTranslations = new LoadingTranslationsRegistry();
@@ -907,7 +915,10 @@ export class TranslateService implements ITranslateService {
         if (!customLookup && result === undefined) {
             return this.parent?.getTextToInterpolate(key, lang, onLookup);
         }
-        if (result !== undefined) {
+        if (
+            result &&
+            (result.context.lang !== undefined || !(result instanceof UnreportedLookup))
+        ) {
             onLookup?.(result);
         }
         return result?.translation;
@@ -924,7 +935,10 @@ export class TranslateService implements ITranslateService {
         if (result === undefined || result.context.key === key) {
             return result;
         }
-        return { translation: result.translation, context: { ...result.context, key } };
+        const context = { ...result.context, key };
+        return result instanceof UnreportedLookup
+            ? new UnreportedLookup(result.translation, context)
+            : { translation: result.translation, context };
     }
 
     private resolveLegacyTranslation(
@@ -939,7 +953,9 @@ export class TranslateService implements ITranslateService {
             return undefined;
         }
         // A legacy override must report context for the value it returns.
-        return lookup?.translation === translation ? lookup : { translation, context: { key } };
+        return lookup?.translation === translation
+            ? lookup
+            : new UnreportedLookup(translation, { key });
     }
 
     protected runInterpolation(

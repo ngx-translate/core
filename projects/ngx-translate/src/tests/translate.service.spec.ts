@@ -755,6 +755,10 @@ describe("TranslateService legacy parent lookups", () => {
             if (key === "SOURCE") {
                 return "OK";
             }
+            if (key === "REPORTED") {
+                onLookup?.({ translation: "OK", context: { key } });
+                return "OK";
+            }
             return super.getTextToInterpolate(key, lang, onLookup);
         }
     }
@@ -891,6 +895,27 @@ describe("TranslateService legacy parent lookups", () => {
 
         expect(child.instant("SOURCE")).toBe("OK");
         expect(interpolate).toHaveBeenCalledWith("OK", undefined, { key: "SOURCE", lang: "en" });
+    });
+
+    it("preserves silent and explicit reports across a structured intermediary", () => {
+        createChild(RedirectingTranslateService);
+        const grandchild = Injector.create({
+            parent: childInjector,
+            providers: [
+                provideChildTranslateService(),
+                { provide: TranslateService, useClass: LegacyEnglishChild },
+            ],
+        }) as EnvironmentInjector;
+
+        try {
+            const service = grandchild.get(TranslateService);
+            expect(service.instant("SOURCE")).toBe("OK");
+            expect(service.instant("ALIAS")).toBe("OK");
+            expect(service.hasTranslationKey("ALIAS")).toBeTrue();
+            expect(service.hasTranslationKey("REPORTED")).toBeFalse();
+        } finally {
+            grandchild.destroy();
+        }
     });
 
     it("does not pass a lookup callback to a legacy override from hasTranslationKey()", () => {
