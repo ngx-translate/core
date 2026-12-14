@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=DM+Mono:wght@400;500&display=swap");
 
 :root {
-    --primary: #6366f1;
+    --primary: #5558ce;
     --primary-hover: #4f46e5;
     --secondary: #64748b;
     --accent: #10b981;
@@ -72,9 +72,26 @@ header {
     }
 }
 
+.header-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: space-between;
+    align-items: flex-end;
+}
+
+.header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+}
+
 nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 1rem;
+    max-width: 100%;
     background: var(--glass);
     backdrop-filter: blur(8px);
     padding: 0.5rem;
@@ -143,7 +160,7 @@ nav {
 
 .demo-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
     gap: 1.5rem;
     margin-top: 1.5rem;
 }
@@ -155,6 +172,7 @@ nav {
     border: 1px solid var(--border);
 
     h4 {
+        overflow-wrap: anywhere;
         margin-bottom: 1rem;
         font-size: 1rem;
         font-weight: 600;
@@ -180,6 +198,26 @@ nav {
             margin-right: 0.5rem;
         }
     }
+}
+
+@media (max-width: 480px) {
+    body,
+    .card,
+    .sub-card,
+    .info-box {
+        padding: 1rem;
+    }
+}
+
+/* Compact .sub-card used as a button; must follow .sub-card to override it. */
+.reload-button {
+    padding: 0.5rem 1rem;
+    margin: 0;
+    min-width: auto;
+    min-height: auto;
+    font-size: 0.75rem;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
 }
 
 code {
