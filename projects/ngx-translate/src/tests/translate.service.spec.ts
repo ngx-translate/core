@@ -791,6 +791,10 @@ describe("TranslateService legacy parent lookups", () => {
             key: string,
             lang?: string,
         ): TranslationLookupResult | undefined {
+            if (key === "COPY") {
+                const result = super.lookupTranslation("SOURCE", lang);
+                return result && { ...result };
+            }
             return super.lookupTranslation(key === "ALIAS" ? "SOURCE" : key, lang);
         }
     }
@@ -912,6 +916,8 @@ describe("TranslateService legacy parent lookups", () => {
             expect(service.instant("SOURCE")).toBe("OK");
             expect(service.instant("ALIAS")).toBe("OK");
             expect(service.hasTranslationKey("ALIAS")).toBeTrue();
+            expect(service.instant("COPY")).toBe("OK");
+            expect(service.hasTranslationKey("COPY")).toBeTrue();
             expect(service.hasTranslationKey("REPORTED")).toBeFalse();
         } finally {
             grandchild.destroy();
