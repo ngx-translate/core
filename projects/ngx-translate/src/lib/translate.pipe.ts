@@ -28,9 +28,10 @@ export class TranslatePipe implements PipeTransform {
      * @param query - The translation key; `null`, `undefined` and `""` are returned as they are.
      * @param params - An object, or a string holding a serialized object (e.g. `"{n:1}"`).
      *   `null`/`undefined` = no parameters.
-     * @param lang - Language to use instead of the current one; `null`/`undefined` = no override
-     *   (e.g. `lang$ | async`). The language is not loaded by the pipe: it must already be
-     *   available (e.g. via `use()` or `reloadLang()`), otherwise the fallback or the key is shown.
+     * @param lang - Language to use instead of the current one (e.g. `lang$ | async`).
+     *   The pipe does not load translations. An explicit language searches only that language,
+     *   including in parent services. If the key is missing, the missing translation handler runs
+     *   and returns the key by default. Pass `null` or `undefined` to restore normal lookup.
      */
     transform(
         query: string | null | undefined,

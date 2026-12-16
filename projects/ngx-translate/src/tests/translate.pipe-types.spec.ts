@@ -4,8 +4,8 @@
  *
  * Checks that the `TranslatePipe.transform()` signature only accepts the documented arguments
  * (query, params, lang) and that unsupported values are still ignored at runtime, as before.
- * Template checks (strictTemplates/AOT) live in the `pipe-check` project, because Karma runs in
- * JIT mode and does not type-check templates.
+ * Template checks (strictTemplates) live in `.github/tests/translate-pipe-templates.test.mjs`,
+ * because Karma runs in JIT mode and does not type-check templates.
  */
 import { TestBed } from "@angular/core/testing";
 import {
@@ -90,11 +90,11 @@ describe("TranslatePipe – issue #1694 (tightened signature)", () => {
         expect(pipe.transform("HELLO", true)).toEqual(withoutParams);
     });
 
-    it("still accepts arrays and functions at type level (limit of `Record<string, any>`)", () => {
-        // These are not compile errors: `Record<string, any>` accepts any object, functions
-        // included. At runtime `isDict()` rejects both, so they are ignored.
+    it("rejects arrays and functions as the whole argument, still ignored at runtime", () => {
         const withoutParams = pipe.transform("HELLO");
+        // @ts-expect-error -- array
         expect(pipe.transform("HELLO", ["Ada"])).toEqual(withoutParams);
+        // @ts-expect-error -- function
         expect(pipe.transform("HELLO", () => ({ name: "Ada" }))).toEqual(withoutParams);
     });
 
@@ -112,6 +112,15 @@ describe("TranslatePipe – issue #1694 (tightened signature)", () => {
         expect(pipe.transform("HELLO", { name: "Ada" }, undefined)).toEqual("Hello Ada");
     });
 
+    it("searches only an explicit language, and restores the fallback with `null`", () => {
+        translate.setFallbackLang("en");
+        translate.setTranslation("en", { ONLY_EN: "English only" }, true);
+        translate.use("fr");
+
+        expect(pipe.transform("ONLY_EN", undefined, "fr")).toEqual("ONLY_EN");
+        expect(pipe.transform("ONLY_EN", undefined, null)).toEqual("English only");
+    });
+
     it("updates the result when only the language changes", () => {
         const params = { name: "Ada" };
         expect(pipe.transform("HELLO", params, "en")).toEqual("Hello Ada");
@@ -126,6 +135,11 @@ describe("TranslatePipe – issue #1694 (tightened signature)", () => {
         expect(pipe.transform("HELLO", undefined)).toEqual(pipe.transform("HELLO"));
         expect(pipe.transform(null)).toBeNull();
         expect(pipe.transform(undefined)).toBeUndefined();
+    });
+
+    it("accepts functions and arrays as parameter values", () => {
+        expect(() => pipe.transform("HELLO", { name: () => "Ada" })).not.toThrow();
+        expect(pipe.transform("HELLO", { name: ["Ada", "Bob"] })).toEqual("Hello Ada, Bob");
     });
 
     it("accepts objects typed with an interface", () => {
