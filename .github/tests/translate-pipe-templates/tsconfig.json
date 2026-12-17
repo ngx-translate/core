@@ -1,0 +1,11 @@
+{
+    "extends": "../../../tsconfig.json",
+    "compilerOptions": {
+        "noEmit": true,
+        "types": []
+    },
+    "angularCompilerOptions": {
+        "strictTemplates": true
+    },
+    "files": ["fixture.ts"]
+}

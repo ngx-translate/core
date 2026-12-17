@@ -33,6 +33,7 @@ jobs:
             - run: pnpm run build-all
             - run: pnpm run test-ci
             - run: node --test .github/tests/translation-*.test.mjs
+            - run: node --test .github/tests/translate-pipe-templates.test.mjs
             - run: pnpm exec prettier --check --ignore-path /dev/null skills/ngx-translate .github/tests/translation-*.test.mjs
 
     compat:

@@ -63,6 +63,15 @@ export function directiveAlias(directive: TranslateDirective) {
     directive.ngxTranslate = "HELLO";
 }
 
+export function pipeParams(pipe: TranslatePipe, user: { name: string }) {
+    pipe.transform("HELLO", user);
+    pipe.transform("HELLO", { name: () => "Ada" });
+    // @ts-expect-error Arrays are not interpolation parameters.
+    pipe.transform("HELLO", ["Ada"]);
+    // @ts-expect-error Functions are not interpolation parameters.
+    pipe.transform("HELLO", () => user);
+}
+
 export const retryPolicy: TranslateRetryConfig = {
     count: 2,
     delay: (_error, retryAttempt) => 250 * 2 ** (retryAttempt - 1),
