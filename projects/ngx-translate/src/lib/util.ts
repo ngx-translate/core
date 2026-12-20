@@ -87,6 +87,11 @@ export function isFunction(value: unknown): boolean {
     return typeof value === "function";
 }
 
+// Keys such as "toString" or "valueOf" must not resolve to members inherited from Object.prototype.
+function hasOwn(target: object, key: string): boolean {
+    return Object.prototype.hasOwnProperty.call(target, key);
+}
+
 function cloneDeep(value: unknown): unknown {
     if (isArray(value)) {
         return value.map((item) => cloneDeep(item));
@@ -153,6 +158,7 @@ export function getValue(target: unknown, key: string): unknown {
         if (isDefinedAndNotNull(target)) {
             if (
                 isDict(target) &&
+                hasOwn(target, key) &&
                 isDefined(target[key]) &&
                 (isDict(target[key]) || isArray(target[key]) || isLastKey)
             ) {
@@ -195,6 +201,7 @@ export function getValue(target: unknown, key: string): unknown {
     if (
         typeof target === "undefined" &&
         isDict(originalTarget) &&
+        hasOwn(originalTarget, originalKey) &&
         isDefined(originalTarget[originalKey])
     ) {
         return originalTarget[originalKey];

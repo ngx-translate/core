@@ -232,6 +232,16 @@ describe("Utils", () => {
             });
         });
 
+        it("should not resolve keys inherited from Object.prototype", () => {
+            const target = { a: "x", nested: { b: "y" } };
+
+            for (const key of ["toString", "valueOf", "constructor", "hasOwnProperty"]) {
+                expect(getValue(target, key)).not.toBeDefined();
+                expect(getValue(target, `nested.${key}`)).not.toBeDefined();
+            }
+            expect(getValue({ toString: "own" }, "toString")).toEqual("own");
+        });
+
         it("should handle edge cases", () => {
             // strange cases that are currently permitted but make little sense
             expect(getValue(["A", "B", "C"], "1")).toEqual("B");
