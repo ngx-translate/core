@@ -88,9 +88,14 @@ export function isFunction(value: unknown): boolean {
 }
 
 // Keys such as "toString" or "valueOf" must not resolve to members inherited from Object.prototype.
-// Other inherited members still resolve, e.g. a getter on the class of an interpolation parameter.
+// Members inherited from other prototypes still resolve, e.g. a getter on the class of an
+// interpolation parameter, even when its name matches an Object.prototype member.
 function isNotObjectPrototypeMember(target: object, key: string): boolean {
-    return !(key in Object.prototype) || Object.prototype.hasOwnProperty.call(target, key);
+    let owner: object | null = target;
+    while (owner !== null && !Object.prototype.hasOwnProperty.call(owner, key)) {
+        owner = Object.getPrototypeOf(owner);
+    }
+    return owner !== Object.prototype;
 }
 
 function cloneDeep(value: unknown): unknown {

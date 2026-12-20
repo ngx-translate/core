@@ -254,6 +254,21 @@ describe("Utils", () => {
             expect(getValue({ user: new User() }, "user.name")).toEqual("Ann Lee");
         });
 
+        it("should resolve inherited members named like Object.prototype members", () => {
+            class User {
+                get toString(): string {
+                    return "x";
+                }
+            }
+
+            expect(getValue({ user: new User() }, "user.toString")).toEqual("x");
+            expect(getValue({ user: Object.create({ toString: "Ann" }) }, "user.toString")).toEqual(
+                "Ann",
+            );
+            expect(getValue({ user: Object.create(null, {}) }, "user.toString")).not.toBeDefined();
+            expect(getValue({ user: {} }, "user.toString")).not.toBeDefined();
+        });
+
         it("should handle edge cases", () => {
             // strange cases that are currently permitted but make little sense
             expect(getValue(["A", "B", "C"], "1")).toEqual("B");
