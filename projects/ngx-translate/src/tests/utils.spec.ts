@@ -242,6 +242,18 @@ describe("Utils", () => {
             expect(getValue({ toString: "own" }, "toString")).toEqual("own");
         });
 
+        it("should resolve members inherited from other prototypes", () => {
+            class User {
+                first = "Ann";
+
+                get name(): string {
+                    return `${this.first} Lee`;
+                }
+            }
+
+            expect(getValue({ user: new User() }, "user.name")).toEqual("Ann Lee");
+        });
+
         it("should handle edge cases", () => {
             // strange cases that are currently permitted but make little sense
             expect(getValue(["A", "B", "C"], "1")).toEqual("B");
