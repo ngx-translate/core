@@ -87,6 +87,34 @@ export function isFunction(value: unknown): boolean {
     return typeof value === "function";
 }
 
+// Keys such as "toString" or "valueOf" must not resolve to members inherited from Object.prototype.
+// Members inherited from other prototypes still resolve, e.g. a getter on the class of an
+// interpolation parameter, even when its name matches an Object.prototype member.
+function isObjectPrototype(value: object): boolean {
+    if (value === Object.prototype) {
+        return true;
+    }
+    // Object.prototype of another realm (e.g. an iframe): the only object with a null prototype
+    // whose own `constructor` is a function whose own `prototype` is the object itself.
+    if (Object.getPrototypeOf(value) !== null) {
+        return false;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, "constructor");
+    const ctor: unknown = descriptor?.value;
+    if (typeof ctor !== "function") {
+        return false;
+    }
+    return Object.getOwnPropertyDescriptor(ctor, "prototype")?.value === value;
+}
+
+function isNotObjectPrototypeMember(target: object, key: string): boolean {
+    let owner: object | null = target;
+    while (owner !== null && !Object.prototype.hasOwnProperty.call(owner, key)) {
+        owner = Object.getPrototypeOf(owner);
+    }
+    return owner === null || !isObjectPrototype(owner);
+}
+
 function cloneDeep(value: unknown): unknown {
     if (isArray(value)) {
         return value.map((item) => cloneDeep(item));
@@ -153,6 +181,7 @@ export function getValue(target: unknown, key: string): unknown {
         if (isDefinedAndNotNull(target)) {
             if (
                 isDict(target) &&
+                isNotObjectPrototypeMember(target, key) &&
                 isDefined(target[key]) &&
                 (isDict(target[key]) || isArray(target[key]) || isLastKey)
             ) {
@@ -195,6 +224,7 @@ export function getValue(target: unknown, key: string): unknown {
     if (
         typeof target === "undefined" &&
         isDict(originalTarget) &&
+        isNotObjectPrototypeMember(originalTarget, originalKey) &&
         isDefined(originalTarget[originalKey])
     ) {
         return originalTarget[originalKey];

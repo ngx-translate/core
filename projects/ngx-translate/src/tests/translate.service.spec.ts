@@ -1473,6 +1473,16 @@ describe("TranslateService", () => {
     });
 
     describe("instant()", () => {
+        it("should treat keys named like Object.prototype members as missing", () => {
+            translate.setTranslation("en", { HELLO: "Hello", GROUP: { TITLE: "Title" } });
+            translate.use("en");
+
+            for (const key of ["toString", "valueOf", "constructor", "GROUP.toString"]) {
+                expect(translate.instant(key)).toEqual(key);
+                expect(translate.hasTranslationKey(key)).toBeFalse();
+            }
+        });
+
         it("should accept an object for interpolation", () => {
             translate.setTranslation("en", { TEST: "user={{firstName}}" });
             translate.use("en");
