@@ -94,15 +94,17 @@ function isObjectPrototype(value: object): boolean {
     if (value === Object.prototype) {
         return true;
     }
-    // Object.prototype of another realm (e.g. an iframe): a null-prototype object that carries
-    // the members only Object.prototype defines.
-    const hasOwn = Object.prototype.hasOwnProperty;
-    return (
-        Object.getPrototypeOf(value) === null &&
-        hasOwn.call(value, "hasOwnProperty") &&
-        hasOwn.call(value, "isPrototypeOf") &&
-        hasOwn.call(value, "propertyIsEnumerable")
-    );
+    // Object.prototype of another realm (e.g. an iframe): the only object with a null prototype
+    // whose own `constructor` is a function whose own `prototype` is the object itself.
+    if (Object.getPrototypeOf(value) !== null) {
+        return false;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, "constructor");
+    const ctor: unknown = descriptor?.value;
+    if (typeof ctor !== "function") {
+        return false;
+    }
+    return Object.getOwnPropertyDescriptor(ctor, "prototype")?.value === value;
 }
 
 function isNotObjectPrototypeMember(target: object, key: string): boolean {

@@ -271,24 +271,68 @@ describe("Utils", () => {
             expect(getValue({ user: {} }, "user.toString")).not.toBeDefined();
         });
 
-        it("should not resolve keys inherited from Object.prototype of another realm", () => {
-            const frame = document.createElement("iframe");
-            document.body.appendChild(frame);
-            try {
-                const foreign = (frame.contentWindow as unknown as { Object: ObjectConstructor })
-                    .Object;
+        describe("objects of another realm", () => {
+            let frame: HTMLIFrameElement;
+            let foreign: ObjectConstructor;
 
-                expect(foreign.prototype).not.toBe(Object.prototype);
-                for (const key of ["toString", "valueOf", "hasOwnProperty"]) {
-                    expect(getValue({ user: foreign.create({}) }, `user.${key}`)).not.toBeDefined();
-                    expect(getValue(foreign.create({}), key)).not.toBeDefined();
-                }
-                expect(
-                    getValue({ user: foreign.create({ toString: "Ann" }) }, "user.toString"),
-                ).toEqual("Ann");
-            } finally {
+            beforeEach(() => {
+                frame = document.createElement("iframe");
+                document.body.appendChild(frame);
+                foreign = (frame.contentWindow as unknown as { Object: ObjectConstructor }).Object;
+            });
+
+            afterEach(() => {
                 frame.remove();
-            }
+            });
+
+            it("should not resolve keys inherited from the foreign Object.prototype", () => {
+                expect(foreign.prototype).not.toBe(Object.prototype);
+
+                const instance = foreign.create(foreign.prototype);
+                expect(Object.getPrototypeOf(instance)).toBe(foreign.prototype);
+
+                for (const key of ["toString", "valueOf", "constructor", "hasOwnProperty"]) {
+                    expect(getValue({ user: instance }, `user.${key}`)).not.toBeDefined();
+                    expect(getValue(instance, key)).not.toBeDefined();
+                }
+            });
+
+            it("should resolve own keys of a foreign object", () => {
+                const instance = foreign.assign(foreign.create(foreign.prototype), {
+                    toString: "Ann",
+                });
+
+                expect(getValue({ user: instance }, "user.toString")).toEqual("Ann");
+            });
+
+            it("should resolve every key of a null-prototype data object", () => {
+                const data = foreign.create(null) as Record<string, unknown>;
+                data["hasOwnProperty"] = "a";
+                data["isPrototypeOf"] = "b";
+                data["propertyIsEnumerable"] = "c";
+                data["title"] = "Title";
+                data["name"] = "Name";
+
+                expect(getValue(data, "title")).toEqual("Title");
+                expect(getValue(data, "name")).toEqual("Name");
+                expect(getValue({ user: data }, "user.hasOwnProperty")).toEqual("a");
+                expect(getValue({ user: data }, "user.name")).toEqual("Name");
+            });
+        });
+
+        it("should resolve keys of a null-prototype data object that mimics Object.prototype members", () => {
+            const data = Object.create(null) as Record<string, unknown>;
+            data["hasOwnProperty"] = "a";
+            data["isPrototypeOf"] = "b";
+            data["propertyIsEnumerable"] = "c";
+            data["title"] = "Title";
+            data["name"] = "Name";
+            data["constructor"] = "not a function";
+
+            expect(getValue(data, "title")).toEqual("Title");
+            expect(getValue(data, "name")).toEqual("Name");
+            expect(getValue(data, "hasOwnProperty")).toEqual("a");
+            expect(getValue(data, "constructor")).toEqual("not a function");
         });
 
         it("should handle edge cases", () => {
