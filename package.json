@@ -25,7 +25,7 @@
         "@angular/router": "^22.3.3",
         "rxjs": "7.8.2",
         "tslib": "2.9.1",
-        "zone.js": "~0.16.3"
+        "zone.js": "~0.16.4"
     },
     "devDependencies": {
         "@angular/build": "^22.3.1",
@@ -36,8 +36,8 @@
         "@eslint/js": "10.0.1",
         "@types/jasmine": "6.0.0",
         "angular-eslint": "^22.8.0",
-        "eslint": "10.16.0",
-        "eslint-config-prettier": "10.1.9",
+        "eslint": "10.17.0",
+        "eslint-config-prettier": "10.2.0",
         "husky": "9.1.7",
         "istanbul-lib-instrument": "^6.0.3",
         "jasmine-core": "5.13.0",
@@ -47,12 +47,12 @@
         "karma-jasmine": "5.1.0",
         "karma-jasmine-html-reporter": "2.3.0",
         "karma-mocha-reporter": "2.2.5",
-        "lint-staged": "17.6.3",
+        "lint-staged": "17.7.0",
         "ng-packagr": "^22.3.0",
-        "prettier": "3.10.2",
+        "prettier": "3.10.3",
         "ts-mocks": "3.0.1",
         "typescript": "~6.0.0",
-        "typescript-eslint": "^8.74.0"
+        "typescript-eslint": "^8.76.0"
     },
     "packageManager": "pnpm@12.14.0",
     "lint-staged": {
