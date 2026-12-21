@@ -256,8 +256,10 @@ describe("Utils", () => {
 
         it("should resolve inherited members named like Object.prototype members", () => {
             class User {
+                private readonly text = "x";
+
                 get toString(): string {
-                    return "x";
+                    return this.text;
                 }
             }
 
@@ -267,6 +269,26 @@ describe("Utils", () => {
             );
             expect(getValue({ user: Object.create(null, {}) }, "user.toString")).not.toBeDefined();
             expect(getValue({ user: {} }, "user.toString")).not.toBeDefined();
+        });
+
+        it("should not resolve keys inherited from Object.prototype of another realm", () => {
+            const frame = document.createElement("iframe");
+            document.body.appendChild(frame);
+            try {
+                const foreign = (frame.contentWindow as unknown as { Object: ObjectConstructor })
+                    .Object;
+
+                expect(foreign.prototype).not.toBe(Object.prototype);
+                for (const key of ["toString", "valueOf", "hasOwnProperty"]) {
+                    expect(getValue({ user: foreign.create({}) }, `user.${key}`)).not.toBeDefined();
+                    expect(getValue(foreign.create({}), key)).not.toBeDefined();
+                }
+                expect(
+                    getValue({ user: foreign.create({ toString: "Ann" }) }, "user.toString"),
+                ).toEqual("Ann");
+            } finally {
+                frame.remove();
+            }
         });
 
         it("should handle edge cases", () => {
