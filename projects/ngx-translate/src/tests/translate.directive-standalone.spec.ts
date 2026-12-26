@@ -266,6 +266,26 @@ describe("TranslateDirective (standalone)", () => {
         );
     });
 
+    it("should not translate the result again when an initially empty key becomes explicit", () => {
+        translate.setTranslation("en", { ACTION: "Save", Save: "Save as" });
+        translate.setTranslation("fr", { ACTION: "Enregistrer", Enregistrer: "Enregistrer sous" });
+        translate.use("en");
+
+        const view = TestBed.createComponent(AppComponent);
+        view.componentRef.setInput("key", "");
+        view.detectChanges();
+        const element = view.componentInstance.aliasWithParams.nativeElement;
+        expect(element.textContent).toBe("");
+
+        view.componentRef.setInput("key", "ACTION");
+        view.detectChanges();
+        expect(element.textContent).toBe("Save");
+
+        translate.use("fr");
+        view.detectChanges();
+        expect(element.textContent).toBe("Enregistrer");
+    });
+
     it("should update ngxTranslate when the key, params, or language changes", () => {
         const element = fixture.componentInstance.aliasWithParams.nativeElement;
         expect(element.textContent).toBe("TEST");
