@@ -18,7 +18,7 @@ function destroyInjector(injector: Injector): void {
     (injector as EnvironmentInjector).destroy();
 }
 
-describe("TranslateService loader vs setTranslation race (#842)", () => {
+describe("TranslateService loader vs setTranslation race", () => {
     let translate: TranslateService;
 
     class SlowLoader implements TranslateLoader {
@@ -279,6 +279,136 @@ describe("TranslateService loader vs setTranslation race (#842)", () => {
             pending$.next({ FROM_LOADER: "loader" });
             pending$.complete();
             expect(eventTranslations).toEqual(service.getTranslations("en") as PlainTranslations);
+        } finally {
+            destroyInjector(injector);
+        }
+    });
+
+    it("use() returned observable waits for a superseding reloadLang before emitting", () => {
+        const first$ = new Subject<TranslationObject>();
+        const reload$ = new Subject<TranslationObject>();
+        const pending = [first$, reload$];
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => pending.shift()! },
+                    },
+                }),
+            ],
+        });
+        try {
+            const service = injector.get(TranslateService);
+            service.setTranslation("de", { HALLO: "hallo" });
+            service.use("de");
+
+            const received: PlainTranslations[] = [];
+            service.use("en").subscribe((translations) => {
+                received.push(translations as PlainTranslations);
+            });
+            service.reloadLang("en");
+
+            first$.next({ OLD: "old" });
+            first$.complete();
+            expect(received).toEqual([]);
+            expect(service.getCurrentLang()).toBe("de");
+            expect(service.getTranslations("en")).toBeUndefined();
+
+            reload$.next({ NEW: "new" });
+            reload$.complete();
+            expect(received).toEqual([{ NEW: "new" }]);
+            expect(service.getCurrentLang()).toBe("en");
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({ NEW: "new" });
+        } finally {
+            destroyInjector(injector);
+        }
+    });
+
+    it("setFallbackLang waits for a superseding reloadLang before emitting onFallbackLangChange", () => {
+        const first$ = new Subject<TranslationObject>();
+        const reload$ = new Subject<TranslationObject>();
+        const pending = [first$, reload$];
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => pending.shift()! },
+                    },
+                }),
+            ],
+        });
+        try {
+            const service = injector.get(TranslateService);
+            const fallbackEvents: PlainTranslations[] = [];
+            service.onFallbackLangChange.subscribe((event) => {
+                fallbackEvents.push(event.translations as PlainTranslations);
+            });
+
+            service.setFallbackLang("en");
+            service.reloadLang("en");
+
+            first$.next({ OLD: "old" });
+            first$.complete();
+            expect(fallbackEvents).toEqual([]);
+
+            reload$.next({ NEW: "new" });
+            reload$.complete();
+            expect(fallbackEvents).toEqual([{ NEW: "new" }]);
+        } finally {
+            destroyInjector(injector);
+        }
+    });
+
+    it("does not mark completed loads for merge or retain obsolete generation IDs across reloads", () => {
+        const loads = [
+            new Subject<TranslationObject>(),
+            new Subject<TranslationObject>(),
+            new Subject<TranslationObject>(),
+        ];
+        const injector = Injector.create({
+            providers: [
+                provideTranslateService({
+                    loader: {
+                        provide: TranslateLoader,
+                        useValue: { getTranslation: () => loads.shift()! },
+                    },
+                }),
+            ],
+        });
+        try {
+            const service = injector.get(TranslateService);
+            const internal = service as unknown as {
+                mergeLoaderResultAtGeneration: Map<string, Set<number>>;
+                pendingLoadGenerations: Map<string, Set<number>>;
+            };
+
+            const load1 = loads[0];
+            service.use("en");
+            load1.next({ A: "a" });
+            load1.complete();
+
+            service.setTranslation("en", { Z: "z" }, true);
+            expect(internal.mergeLoaderResultAtGeneration.size).toBe(0);
+            expect(internal.pendingLoadGenerations.size).toBe(0);
+
+            const load2 = loads[0];
+            service.reloadLang("en");
+            load2.next({ B: "b" });
+            load2.complete();
+            expect(service.getTranslations("en") as PlainTranslations).toEqual({ B: "b" });
+            expect(internal.mergeLoaderResultAtGeneration.size).toBe(0);
+            expect(internal.pendingLoadGenerations.size).toBe(0);
+
+            const load3 = loads[0];
+            service.reloadLang("en");
+            service.setTranslation("en", { MANUAL: "m" }, true);
+            service.deleteLanguage("en");
+            load3.next({ C: "c" });
+            load3.complete();
+            expect(internal.mergeLoaderResultAtGeneration.size).toBe(0);
+            expect(internal.pendingLoadGenerations.size).toBe(0);
         } finally {
             destroyInjector(injector);
         }
