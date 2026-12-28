@@ -53,6 +53,7 @@ export class TranslateDirective implements AfterViewChecked {
             this.key = key;
 
             if (!this.keySignal) {
+                this.contentKeyHandler = null;
                 this.keySignal = signal(key);
                 this.paramsSignal = signal<InterpolationParameters | undefined>(this.currentParams);
                 this.translationSignal = this.translateService.translate(
