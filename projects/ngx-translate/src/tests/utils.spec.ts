@@ -232,6 +232,109 @@ describe("Utils", () => {
             });
         });
 
+        it("should not resolve keys inherited from Object.prototype", () => {
+            const target = { a: "x", nested: { b: "y" } };
+
+            for (const key of ["toString", "valueOf", "constructor", "hasOwnProperty"]) {
+                expect(getValue(target, key)).not.toBeDefined();
+                expect(getValue(target, `nested.${key}`)).not.toBeDefined();
+            }
+            expect(getValue({ toString: "own" }, "toString")).toEqual("own");
+        });
+
+        it("should resolve members inherited from other prototypes", () => {
+            class User {
+                first = "Ann";
+
+                get name(): string {
+                    return `${this.first} Lee`;
+                }
+            }
+
+            expect(getValue({ user: new User() }, "user.name")).toEqual("Ann Lee");
+        });
+
+        it("should resolve inherited members named like Object.prototype members", () => {
+            class User {
+                private readonly text = "x";
+
+                get toString(): string {
+                    return this.text;
+                }
+            }
+
+            expect(getValue({ user: new User() }, "user.toString")).toEqual("x");
+            expect(getValue({ user: Object.create({ toString: "Ann" }) }, "user.toString")).toEqual(
+                "Ann",
+            );
+            expect(getValue({ user: Object.create(null, {}) }, "user.toString")).not.toBeDefined();
+            expect(getValue({ user: {} }, "user.toString")).not.toBeDefined();
+        });
+
+        describe("objects of another realm", () => {
+            let frame: HTMLIFrameElement;
+            let foreign: ObjectConstructor;
+
+            beforeEach(() => {
+                frame = document.createElement("iframe");
+                document.body.appendChild(frame);
+                foreign = (frame.contentWindow as unknown as { Object: ObjectConstructor }).Object;
+            });
+
+            afterEach(() => {
+                frame.remove();
+            });
+
+            it("should not resolve keys inherited from the foreign Object.prototype", () => {
+                expect(foreign.prototype).not.toBe(Object.prototype);
+
+                const instance = foreign.create(foreign.prototype);
+                expect(Object.getPrototypeOf(instance)).toBe(foreign.prototype);
+
+                for (const key of ["toString", "valueOf", "constructor", "hasOwnProperty"]) {
+                    expect(getValue({ user: instance }, `user.${key}`)).not.toBeDefined();
+                    expect(getValue(instance, key)).not.toBeDefined();
+                }
+            });
+
+            it("should resolve own keys of a foreign object", () => {
+                const instance = foreign.assign(foreign.create(foreign.prototype), {
+                    toString: "Ann",
+                });
+
+                expect(getValue({ user: instance }, "user.toString")).toEqual("Ann");
+            });
+
+            it("should resolve every key of a null-prototype data object", () => {
+                const data = foreign.create(null) as Record<string, unknown>;
+                data["hasOwnProperty"] = "a";
+                data["isPrototypeOf"] = "b";
+                data["propertyIsEnumerable"] = "c";
+                data["title"] = "Title";
+                data["name"] = "Name";
+
+                expect(getValue(data, "title")).toEqual("Title");
+                expect(getValue(data, "name")).toEqual("Name");
+                expect(getValue({ user: data }, "user.hasOwnProperty")).toEqual("a");
+                expect(getValue({ user: data }, "user.name")).toEqual("Name");
+            });
+        });
+
+        it("should resolve keys of a null-prototype data object that mimics Object.prototype members", () => {
+            const data = Object.create(null) as Record<string, unknown>;
+            data["hasOwnProperty"] = "a";
+            data["isPrototypeOf"] = "b";
+            data["propertyIsEnumerable"] = "c";
+            data["title"] = "Title";
+            data["name"] = "Name";
+            data["constructor"] = "not a function";
+
+            expect(getValue(data, "title")).toEqual("Title");
+            expect(getValue(data, "name")).toEqual("Name");
+            expect(getValue(data, "hasOwnProperty")).toEqual("a");
+            expect(getValue(data, "constructor")).toEqual("not a function");
+        });
+
         it("should handle edge cases", () => {
             // strange cases that are currently permitted but make little sense
             expect(getValue(["A", "B", "C"], "1")).toEqual("B");
