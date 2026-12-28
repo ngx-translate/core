@@ -136,8 +136,20 @@ const unreported = Symbol("unreported");
 @Injectable()
 export class TranslateService implements ITranslateService {
     protected readonly loadingTranslations = new LoadingTranslationsRegistry();
+    /** In-flight loads that received a manual store write before completing. */
+    private readonly mergeLoaderResultWithStore = new WeakSet<
+        Observable<InterpolatableTranslationObject>
+    >();
+    /** Superseded loads whose store write was skipped in favor of a newer load. */
+    private readonly supersededLoads = new WeakSet<Observable<InterpolatableTranslationObject>>();
+    /** Pending loader generations that should merge when the registry entry was cleared. */
+    private readonly mergeLoaderResultAtGeneration = new Map<Language, Set<number>>();
+    /** Loader generations currently in flight, including after resetLang() clears the registry. */
+    private readonly pendingLoadGenerations = new Map<Language, Set<number>>();
     // Retain cancellation across registry clears so reset/reload cannot hide older loads.
     private readonly loadCancellation = new Map<Language, ReplaySubject<void>>();
+    /** Monotonic generation per language; bumps only when a new load starts. */
+    private readonly loadGenerations = new Map<Language, number>();
     private languageRequestSequence = 0;
     private lastFallbackRequest = 0;
     private readonly languageRequestIds = new WeakMap<LangChangeEvent, number>();
@@ -464,16 +476,17 @@ export class TranslateService implements ITranslateService {
             }
             const pending = langs.length
                 ? forkJoin(
-                      langs.map((lang) =>
-                          (
-                              this.loadOrExtendLanguage(lang) ??
-                              of(this.store.getTranslations(lang))
-                          ).pipe(take(1)),
-                      ),
+                      langs.map((lang) => {
+                          const load$ = this.loadOrExtendLanguage(lang);
+                          const resolved$ = load$
+                              ? this.followCurrentLanguageLoad(lang, load$)
+                              : of(this.store.getTranslations(lang));
+                          return resolved$.pipe(take(1));
+                      }),
                   )
                 : of([]);
             pending.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-                next: (translations) => {
+                next: () => {
                     if (
                         this.lastFallbackRequest !== requestId ||
                         langs.some(
@@ -482,9 +495,10 @@ export class TranslateService implements ITranslateService {
                     )
                         return;
                     this.setFallbackLanguageState(langs);
+                    const primary = langs[0] ?? "";
                     const event: FallbackLangChangeEvent = {
-                        lang: langs[0] ?? "",
-                        translations: translations[0] ?? {},
+                        lang: primary,
+                        translations: this.store.getTranslations(primary) ?? {},
                         ...(langs.length !== 1 && { langs: this.getFallbackLangs() }),
                     };
                     this.languageRequestIds.set(event, requestId);
@@ -563,28 +577,17 @@ export class TranslateService implements ITranslateService {
                 return of(this.store.getTranslations(lang));
             }
 
-            pending.pipe(take(1)).subscribe({
+            const resolved$ = this.followCurrentLanguageLoad(lang, pending);
+
+            resolved$.pipe(take(1)).subscribe({
                 next: () => {
                     this.changeLang(lang, requestId);
                 },
                 error: (err) => {
-                    // A policy load may have recovered in another subscriber's error handler.
-                    if (
-                        this.lastUseLanguage === lang &&
-                        (typeof this.retry === "number" || !this.store.hasTranslationFor(lang))
-                    ) {
-                        this._currentLang.set(prevLang);
-                        this.lastUseLanguage = prevLastUseLang;
-                    }
-                    console.warn(
-                        `@ngx-translate/core: failed to load "${lang}". ` +
-                            `currentLang was NOT changed; remains ` +
-                            `"${prevLang ?? "null"}". Cause:`,
-                        err,
-                    );
+                    this.handleUseLoadError(lang, prevLang, prevLastUseLang, err);
                 },
             });
-            return pending;
+            return resolved$;
         });
     }
 
@@ -649,6 +652,26 @@ export class TranslateService implements ITranslateService {
             return existing;
         }
 
+        const loadGeneration = (this.loadGenerations.get(lang) ?? 0) + 1;
+        this.loadGenerations.set(lang, loadGeneration);
+        const pendingGenerations = this.pendingLoadGenerations.get(lang);
+        const prevMergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+        const carryMerge =
+            prevMergeGenerations !== undefined &&
+            pendingGenerations !== undefined &&
+            [...prevMergeGenerations].some((gen) => pendingGenerations.has(gen));
+        if (carryMerge) {
+            this.mergeLoaderResultAtGeneration.set(lang, new Set([loadGeneration]));
+        } else {
+            this.mergeLoaderResultAtGeneration.delete(lang);
+        }
+        let activeGenerations = pendingGenerations;
+        if (!activeGenerations) {
+            activeGenerations = new Set();
+            this.pendingLoadGenerations.set(lang, activeGenerations);
+        }
+        activeGenerations.add(loadGeneration);
+
         const retryConfig: TranslateRetryConfig =
             typeof this.retry === "number" ? { count: this.retry } : this.retry;
         let cancellation = this.loadCancellation.get(lang);
@@ -699,7 +722,24 @@ export class TranslateService implements ITranslateService {
             filter(() => this.loadCancellation.get(lang) === cancellation),
             tap({
                 next: (compiled: InterpolatableTranslationObject) => {
-                    this.store.setTranslations(lang, compiled, false);
+                    // Superseded loads (e.g. reloadLang after an overlapping use()) must not
+                    // touch the store. Generation is independent of registry cleanup (retry
+                    // errors, standalone resetLang) so late responses still apply when valid.
+                    if (untracked(() => this.loadGenerations.get(lang)) !== loadGeneration) {
+                        this.supersededLoads.add(translations$);
+                        return;
+                    }
+                    const mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+                    const extend =
+                        this.mergeLoaderResultWithStore.has(translations$) ||
+                        (mergeGenerations?.has(loadGeneration) ?? false);
+                    this.mergeLoaderResultWithStore.delete(translations$);
+                    mergeGenerations?.delete(loadGeneration);
+                    if (mergeGenerations?.size === 0) {
+                        this.mergeLoaderResultAtGeneration.delete(lang);
+                    }
+                    this.store.setTranslations(lang, compiled, extend);
+                    this.clearPendingGeneration(lang, loadGeneration);
                     // Clear before notifying subscribers so isLoading reflects the completed load.
                     this.loadingTranslations.clearIfOwner(lang, translations$);
                 },
@@ -723,7 +763,10 @@ export class TranslateService implements ITranslateService {
             // Token-aware clear: if `resetLang` + `reloadLang` raced between
             // set() and finalize(), this load's finalize must NOT clobber the
             // newer load's entry. clearIfOwner compares by reference identity.
-            finalize(() => this.loadingTranslations.clearIfOwner(lang, translations$)),
+            finalize(() => {
+                this.clearPendingGeneration(lang, loadGeneration);
+                this.loadingTranslations.clearIfOwner(lang, translations$);
+            }),
             // Policies cache errors; numeric/default retries retain legacy resubscription behavior.
             share({
                 connector: () => new ReplaySubject<InterpolatableTranslationObject>(1),
@@ -767,9 +810,12 @@ export class TranslateService implements ITranslateService {
         translations: TranslationObject,
         shouldMerge = false,
     ): void {
-        const interpolatableTranslations: InterpolatableTranslationObject =
-            this.compiler.compileTranslations(translations, lang);
-        this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
+        untracked(() => {
+            this.markManualTranslationDuringLoad(lang);
+            const interpolatableTranslations: InterpolatableTranslationObject =
+                this.compiler.compileTranslations(translations, lang);
+            this.store.setTranslations(lang, interpolatableTranslations, shouldMerge);
+        });
     }
 
     /**
@@ -786,7 +832,10 @@ export class TranslateService implements ITranslateService {
         translations: InterpolatableTranslationObject,
         shouldMerge = false,
     ): void {
-        this.store.setTranslations(lang, translations, shouldMerge);
+        untracked(() => {
+            this.markManualTranslationDuringLoad(lang);
+            this.store.setTranslations(lang, translations, shouldMerge);
+        });
     }
 
     public getLangs(): readonly Language[] {
@@ -1331,6 +1380,7 @@ export class TranslateService implements ITranslateService {
         // set() carries its own wrap to keep the invariant locally.
         untracked(() => {
             const targetLang = lang ?? this.getCurrentLang()!;
+            this.markManualTranslationDuringLoad(targetLang);
             this.store.setTranslations(
                 targetLang,
                 insertValue(
@@ -1375,6 +1425,85 @@ export class TranslateService implements ITranslateService {
         this.store.deleteTranslations(lang);
     }
 
+    private markManualTranslationDuringLoad(lang: Language): void {
+        const inFlight = untracked(() => this.loadingTranslations.get(lang));
+        if (inFlight) {
+            this.mergeLoaderResultWithStore.add(inFlight);
+        }
+        const generation = untracked(() => this.loadGenerations.get(lang));
+        if (
+            generation !== undefined &&
+            untracked(() => this.pendingLoadGenerations.get(lang)?.has(generation))
+        ) {
+            let mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+            if (!mergeGenerations) {
+                mergeGenerations = new Set();
+                this.mergeLoaderResultAtGeneration.set(lang, mergeGenerations);
+            }
+            mergeGenerations.add(generation);
+        }
+    }
+
+    private clearPendingGeneration(lang: Language, loadGeneration: number): void {
+        const pendingGenerations = this.pendingLoadGenerations.get(lang);
+        if (pendingGenerations) {
+            pendingGenerations.delete(loadGeneration);
+            if (pendingGenerations.size === 0) {
+                this.pendingLoadGenerations.delete(lang);
+            }
+        }
+        const mergeGenerations = this.mergeLoaderResultAtGeneration.get(lang);
+        if (mergeGenerations) {
+            mergeGenerations.delete(loadGeneration);
+            if (mergeGenerations.size === 0) {
+                this.mergeLoaderResultAtGeneration.delete(lang);
+            }
+        }
+    }
+
+    private followCurrentLanguageLoad(
+        lang: Language,
+        pending: Observable<InterpolatableTranslationObject>,
+    ): Observable<InterpolatableTranslationObject> {
+        return pending.pipe(
+            switchMap((translations) => {
+                if (!this.supersededLoads.has(pending)) {
+                    return of(translations);
+                }
+                const replacement = untracked(() => this.loadingTranslations.get(lang));
+                if (replacement && replacement !== pending) {
+                    return this.followCurrentLanguageLoad(lang, replacement);
+                }
+                if (this.store.hasTranslationFor(lang)) {
+                    return of(this.store.getTranslations(lang));
+                }
+                return EMPTY;
+            }),
+        );
+    }
+
+    private handleUseLoadError(
+        lang: Language,
+        prevLang: Language | null,
+        prevLastUseLang: Language | null,
+        err: unknown,
+    ): void {
+        // A policy load may have recovered in another subscriber's error handler.
+        if (
+            this.lastUseLanguage === lang &&
+            (typeof this.retry === "number" || !this.store.hasTranslationFor(lang))
+        ) {
+            this._currentLang.set(prevLang);
+            this.lastUseLanguage = prevLastUseLang;
+        }
+        console.warn(
+            `@ngx-translate/core: failed to load "${lang}". ` +
+                `currentLang was NOT changed; remains ` +
+                `"${prevLang ?? "null"}". Cause:`,
+            err,
+        );
+    }
+
     /**
      * Deletes the language `lang` entirely: removes its translations from the
      * store, unregisters it from `getLangs()`, and clears any in-flight load
@@ -1405,6 +1534,9 @@ export class TranslateService implements ITranslateService {
             this.deletedLanguageRequests.set(lang, this.getRoot().languageRequestSequence);
             const cancellation = this.loadCancellation.get(lang);
             this.loadCancellation.delete(lang);
+            this.pendingLoadGenerations.delete(lang);
+            this.mergeLoaderResultAtGeneration.delete(lang);
+            this.loadGenerations.set(lang, (this.loadGenerations.get(lang) ?? 0) + 1);
             this.loadingTranslations.clear(lang);
             this.store.removeLanguages([lang]);
             this.store.deleteTranslations(lang);
