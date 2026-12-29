@@ -74,8 +74,13 @@ export class TranslatePipe implements PipeTransform {
         }
 
         if (isString(params) && params.length) {
-            // we accept objects written in the template such as {n:1}, {'n':1}, {n:'v'}
-            // this is why we might need to change it to real JSON objects such as {"n":1} or {"n":"v"}
+            try {
+                return JSON.parse(params);
+            } catch {
+                // Only normalize shorthand like {n: 'v'} after ruling out valid JSON.
+                // Otherwise a colon inside a value (e.g. "12:30") looks like a key separator.
+            }
+
             const validArgs: string = params
                 .replace(/(')?([a-zA-Z0-9_]+)(')?(\s)?:/g, '"$2":')
                 .replace(/:(\s)?(')(.*?)(')/g, ':"$3"');

@@ -58,6 +58,16 @@ describe("TranslatePipe (unit)", () => {
             );
         });
 
+        it("preserves colons in serialized JSON parameter values", () => {
+            translate.setTranslation("en", { TEST: "Meet at {{time}} via {{url}}" });
+            translate.use("en");
+
+            const params = JSON.stringify({ time: "12:30", url: "https://example.org" });
+            expect(translatePipe.transform("TEST", params)).toBe(
+                "Meet at 12:30 via https://example.org",
+            );
+        });
+
         it("should translate a string with object as string parameters", () => {
             translate.setTranslation("en", { TEST: "This is a test {{param}}" });
             translate.use("en");
